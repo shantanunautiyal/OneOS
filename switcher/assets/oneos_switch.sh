@@ -3355,31 +3355,61 @@ echo "Takeover daemon PID: $TAKEOVER_PID"
 # only the takeover pid itself was looked at, so in every such session of the
 # 0.4.72-0.4.74 reports (54 launches, none bound; 337 of 337 bound without
 # guest root) this waited its 300 s and protected nothing.
+# A pid is really gone only when /proc/<pid> is absent or its state is Z. An
+# empty `readlink /proc/<pid>/exe` is NOT proof of death: it is empty for the
+# instant the launcher spends in execve, and for any reader without ptrace
+# access. gta9 12-10 (session 23:20:52): the daemon PID 21425 was still alive
+# at the 23:34:06 teardown, yet this function read one empty exe, returned in
+# under a second, and bound nothing. The guest zygote then had no socket, no
+# system_server ever started, and the Pixel boot animation sat there until the
+# 600 s watchdog returned to One UI ("guest still not booted after 600s").
+takeover_alive() {
+    [ -d "/proc/$TAKEOVER_PID" ] || return 1
+    ts=$($BB cat "/proc/$TAKEOVER_PID/stat" 2>/dev/null) || return 1
+    [ -n "$ts" ] || return 1
+    ts=${ts##*) }
+    [ "${ts%% *}" = Z ] && return 1
+    return 0
+}
 protect_zygote_sockets() {
-    n=0
+    n=0 dead=0
     while :; do
+        # Children first: with guest root the zygote is the launcher's child and
+        # outlives it (reparented), so a corpse launcher must not short-circuit
+        # the scan.
         case "$(readlink "/proc/$TAKEOVER_PID/exe" 2>/dev/null)" in
             */app_process64) break ;;
-            '') echo "Zygote sockets: the takeover process is gone, nothing to protect"; return 0 ;;
         esac
         zc=""
         for c in $($BB pgrep -P "$TAKEOVER_PID" 2>/dev/null); do
             case "$(readlink "/proc/$c/exe" 2>/dev/null)" in */app_process64) zc=$c; break ;; esac
         done
         [ -z "$zc" ] || { echo "Zygote sockets: the guest zygote is $zc, started by the guest root launcher $TAKEOVER_PID"; break; }
+        if takeover_alive; then
+            dead=0
+        else
+            # Confirm over 20 polls (2 s) so a zombie that init is still reaping
+            # is not reported as a live launcher, and a live launcher is not
+            # reported dead because of one unreadable poll.
+            dead=$((dead + 1))
+            [ $dead -lt 20 ] || { echo "Zygote sockets: the takeover process is gone, nothing to protect"; return 0; }
+        fi
         n=$((n + 1))
         [ $n -lt 3000 ] || { echo "Zygote sockets: the guest zygote did not start within 300 s, not protected"; return 0; }
         sleep 0.1
     done
+    bound=0
     for s in zygote usap_pool_primary; do
         f=/dev/socket/$s
         if [ -S "$f" ] && ! $BB awk -v m="$f" '$5 == m { f = 1 } END { exit !f }' /proc/self/mountinfo &&
            $BB mount --bind "$f" "$f"; then
+            bound=$((bound + 1))
             echo "Zygote sockets: $f bound onto itself at $(date +%T) (One UI's zygote is $(getprop init.svc.zygote))"
         else
             echo "!!! Zygote sockets: $f not protected (socket: $([ -S "$f" ] && echo yes || echo no))"
         fi
     done
+    [ $bound -gt 0 ] || echo "!!! Zygote sockets: none bound; the guest's system_server cannot start this session"
 }
 protect_zygote_sockets </dev/null &
 # The size the guest runs the panel at, for the camera hole (guest_panel_fit.sh

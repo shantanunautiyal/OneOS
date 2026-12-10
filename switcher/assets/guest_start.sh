@@ -4527,11 +4527,17 @@ case "${ONEOS_PROFILE:-}" in
         echo 0 > /sys/kernel/ged/hal/custom_boost_gpu_freq 2>/dev/null || true
         echo "[Pivoted Root] GTA9 perf: CPU ceiling -> vendor max (governor unchanged); Mali ceiling 1100 MHz; GED boost floor cleared"
         # GTA9 maximum-performance mode: vendor-maximum only, no overclocking.
-        # Restore every cpufreq policy and Mali devfreq to its own cpuinfo/available maximum.
-        # Also watch for screen recording and boost GPU/CPU during capture to reduce lag.
-        # 4 GB device: aggressively reclaim memory at boot and reduce swap pressure.
-        echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true
-        echo 100 > /proc/sys/vm/vfs_cache_pressure 2>/dev/null || true
+        # Samsung's vendor.samsung.hardware.hyper-service continuously resets
+        # custom_boost_gpu_freq=37 (390 MHz floor lock). Run a persistent loop
+        # to keep clearing it so simple_ondemand scales freely to 1100 MHz.
+        $BB sh -c '
+            while true; do
+                sleep 5
+                v=$(cat /sys/kernel/ged/hal/custom_boost_gpu_freq 2>/dev/null | head -1 | tr -d " \n")
+                # Only clear if hyper-service locked it (non-zero = floor lock active)
+                [ "${v:-0}" != "0" ] && echo 0 > /sys/kernel/ged/hal/custom_boost_gpu_freq 2>/dev/null
+            done
+        ' &
         (
             _i=0
             while [ $_i -lt 60 ]; do

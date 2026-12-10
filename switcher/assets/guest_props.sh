@@ -2038,10 +2038,29 @@ ro.miui.backdrop_sampling_enabled=true"
         for kv in \
             "persist.sys.vibrator_intensity=2" \
             "debug.vibrator.off=false" \
-            "ro.vendor.vibrator.hal.supported_effects=-1" \
+            "ro.vendor.vibrator.hal.supported_effects=-1"; do
+            k="${kv%%=*}"; v="${kv#*=}"
+            if grep -qxF "$k" "$HOST"; then
+                hv=$(getprop "$k")
+                [ "$hv" = "$v" ] || { "$RP" -n "$k" "$v" 2>/dev/null && echo "$k=$hv" >> "$OVR" && \
+                    echo "guest_props: $k=$hv overridden to $v for the session (MT8781 vibrator haptics)"; }
+            else
+                drop_new "$k" || true
+                echo "$k=$v" >> "$NEW"
+                echo "guest_props: $k=$v for the session (MT8781 vibrator haptics)"
+            fi
+        done
+        # Governor name, charging, and memory optimization props for MT8781 (4 GB device)
+        for kv in \
             "ro.config.sugov_ext_governor_name=sugov_ext" \
             "persist.sys.max_charging_current=1800000" \
-            "persist.sys.max_charging_voltage=5000000"; do
+            "persist.sys.max_charging_voltage=5000000" \
+            "ro.lmk.kill_timeout_ms=50" \
+            "ro.lmk.critical_upgrade=true" \
+            "ro.lmk.upgrade_pressure=40" \
+            "ro.lmk.downgrade_pressure=60" \
+            "ro.lmk.use_minfree_levels=true" \
+            "persist.sys.purgeable_assets=1"; do
             k="${kv%%=*}"; v="${kv#*=}"
             if grep -qxF "$k" "$HOST"; then
                 hv=$(getprop "$k")
