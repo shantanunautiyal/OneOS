@@ -231,6 +231,39 @@ val sessionScripts: Map<String, File> = linkedMapOf(
 )
 val switcherNotShipped = setOf("oneos_tunnel.sh", "7zz")
 
+// 0.5.68: guest_start.sh keeps its long-running helpers in `sh -c '<body>'`
+// arguments. A body is a single-quoted shell word, so it cannot contain a `'`
+// at all: a prose apostrophe in one of its comments ends the body early, the
+// helper runs in the foreground, and the script blocks before zygote (0.5.66
+// and 0.5.67: "Google's app", "Pixel's role controller", and the boot died on
+// the animation after the audio keeper's 600 s wait). `sh -n` passes on the
+// broken file, so check the one rule that matters: the `'` that ends a
+// `sh -c '` body must not be the first non-blank character of a comment.
+val quotedBodyCheck = tasks.register("verifyShQuotedBodies") {
+    val script = sessionScripts.getValue("guest_start.sh")
+    inputs.file(script)
+    doLast {
+        val text = script.readText()
+        var found = 0
+        for (open in Regex("""\bsh\s+-c\s+'""").findAll(text)) {
+            found++
+            val close = text.indexOf('\'', open.range.last + 1)
+            if (close < 0) throw GradleException("${script.name}: `sh -c '` at line " +
+                "${text.take(open.range.first).count { it == '\n' } + 1} is never closed")
+            val lineStart = text.lastIndexOf('\n', close) + 1
+            val before = text.substring(lineStart, close).trimStart()
+            if (before.startsWith("#")) {
+                throw GradleException("${script.name}:${text.take(close).count { it == '\n' } + 1}: " +
+                    "a prose apostrophe in a comment ends the `sh -c '` body opened on line " +
+                    "${text.take(open.range.first).count { it == '\n' } + 1}; it would run in the foreground: " +
+                    text.substring(lineStart, text.indexOf('\n', close).let { if (it < 0) text.length else it }).trim().take(80))
+            }
+        }
+        if (found == 0) throw GradleException("${script.name}: no `sh -c '` bodies found (the check's pattern went stale)")
+    }
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(quotedBodyCheck) }
+
 /** `<sha256>  <name>` lines (`#` comments skipped), as sha256sum writes them. */
 fun readShaList(f: File): Map<String, String> {
     val out = linkedMapOf<String, String>()
@@ -623,8 +656,8 @@ android {
         // 0.5.00 (129, published 11-13): every system on the S23 family (SM8550, HIDL audio HAL) plays A2DP through
         // the vendor's Bluetooth module with offload off, as One UI does; 0.4.99's bridge got the session but the
         // offload path failed with -38 (ColorOS 7eeafc87, 5528e31a; Pixel e353ca45). Not tried yet.
-        versionCode = 210
-        versionName = "0.5.67"
+        versionCode = 211
+        versionName = "0.5.68"
         // 0.4.56 (73), TEST CHANNEL ONLY: the Find N6 set's Theme Store logs every OkHttp request and reply (n6g_r7,
         // patches/theme_store_netlog.py) for the owner's "No Data" log; the next public build goes back to n6g_r6.
         // Send to the OneOS team (0.4.29, both editions): the report service's
