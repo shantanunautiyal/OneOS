@@ -1601,7 +1601,7 @@ if [ -f /data/guest_audio.flag ]; then
     if [ "${ONEOS_GUEST_A2DP_NUDGE:-1}" = 1 ] &&
        { service check android.hardware.audio.core.IModule/bluetooth 2>/dev/null | grep -q ": found" ||
          [ "$_a2dp_sam" = 1 ]; }; then
-        echo "=== $(date '+%F %T') session: Bluetooth stream watch (sam=$_a2dp_sam aidl=$_a2dp_aidl sw=$_a2dp_sw; A2dpSuspended=false / Exynos offload --exynos-module + --reroute)" >> /data/oneos_a2dp.log
+        echo "=== $(date '+%F %T') session: Bluetooth stream watch (sam=$_a2dp_sam aidl=$_a2dp_aidl sw=$_a2dp_sw; A2dpSuspended=false / Exynos offload only on Samsung SoC + --reroute)" >> /data/oneos_a2dp.log
         # 0.5.59 (A56 ColorOS 003a2832): One UI global log.tag=E hides HAL messages; enable session log tags (restored on return).
         for tl in audio_hw_playback:W audio_hw_HalOdmAdapter:I audio_hw_a2dp_proxy:I audio_hw_proxy2:I AHAL_StreamBluetooth:D AHAL_BluetoothAudioPort:I; do
             setprop "log.tag.${tl%%:*}" "${tl#*:}" 2>/dev/null
@@ -4498,12 +4498,29 @@ fi
 rm -f /data/resetprop 2>/dev/null || true
 # Galaxy Tab A9 (gta9/gta9wifi, 800x1340 at 213 dpi = sw601dp): 240 dpi gives sw533dp in portrait
 # so SystemUI uses single-column Quick Settings and a centered lockscreen clock, plus MediaTek MT8781
-# vendor-maximum CPU/GPU clocks (no overclock) and conservative swap tuning. Vendor thermal policy remains active.
+# vendor-maximum CPU/GPU clocks (no overclock) and zram-aware memory tuning. Vendor thermal policy remains active.
 case "${ONEOS_PROFILE:-}" in
     gta9|gta9wifi)
         # MT8781 is Mali-G57, not Adreno/kgsl. Do not force SkiaGL: upstream
         # guest_props.sh also leaves Vulkan RenderEngine enabled for Mali.
-        echo 10 > /proc/sys/vm/swappiness 2>/dev/null || true
+        #
+        # 4 GB / 64 GB memory tuning. swappiness 10 is a swap-file value: it
+        # tells the kernel to throw away file cache and let lmkd kill apps
+        # instead of compressing anonymous pages into zram. On this device
+        # swap is zram (RAM), where swapping is cheap and evicting page cache
+        # is not, so the Android default (100) is the right value: the guest
+        # keeps more warm apps and re-reads fewer .apk/.dex/.oat files from
+        # the eMMC. (0.5.66 shipped 10 here.)
+        echo 100 > /proc/sys/vm/swappiness 2>/dev/null || true
+        # Swap readahead is wasted on zram: it decompresses pages that are
+        # already in RAM. Android keeps this at 0; the vendor default is 3.
+        echo 0 > /proc/sys/vm/page-cluster 2>/dev/null || true
+        # eMMC readahead: app, dex and odex reads are the slowest part of a
+        # cold start on the MT8781. 512 KB (from the vendor's 128 KB) keeps
+        # app launches and the first dexopt walk from stalling on 4 KB reads.
+        for _q in /sys/block/mmcblk*/queue /sys/block/sd*/queue; do
+            [ -w "$_q/read_ahead_kb" ] && echo 512 > "$_q/read_ahead_kb" 2>/dev/null
+        done
         # CPU: raise the scaling ceiling to the vendor hardware maximum on every
         # policy cluster (policy0 little 2.0 GHz, policy6 big 2.2 GHz).
         # Leave the governor untouched: schedutil/sugov_ext scale with load and
@@ -4525,7 +4542,7 @@ case "${ONEOS_PROFILE:-}" in
         # is already open. Write 0 to remove the floor lock; simple_ondemand then
         # scales freely from idle up to 1100 MHz based on actual GPU load.
         echo 0 > /sys/kernel/ged/hal/custom_boost_gpu_freq 2>/dev/null || true
-        echo "[Pivoted Root] GTA9 perf: CPU ceiling -> vendor max (governor unchanged); Mali ceiling 1100 MHz; GED boost floor cleared"
+        echo "[Pivoted Root] GTA9 perf: CPU ceiling -> vendor max (governor unchanged); Mali ceiling 1100 MHz; GED boost floor cleared; zram-aware swappiness 100, swap readahead 0, eMMC readahead 512 KB"
         # GTA9 maximum-performance mode: vendor-maximum only, no overclocking.
         # Samsung's vendor.samsung.hardware.hyper-service continuously resets
         # custom_boost_gpu_freq=37 (390 MHz floor lock). Run a persistent loop

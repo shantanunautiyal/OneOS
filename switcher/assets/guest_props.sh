@@ -2050,11 +2050,29 @@ ro.miui.backdrop_sampling_enabled=true"
                 echo "guest_props: $k=$v for the session (MT8781 vibrator haptics)"
             fi
         done
-        # Governor name, charging, and memory optimization props for MT8781 (4 GB device)
+        # Governor name and charging limits for the MT8781 (4 GB / 64 GB).
         for kv in \
             "ro.config.sugov_ext_governor_name=sugov_ext" \
             "persist.sys.max_charging_current=1800000" \
-            "persist.sys.max_charging_voltage=5000000" \
+            "persist.sys.max_charging_voltage=5000000"; do
+            k="${kv%%=*}"; v="${kv#*=}"
+            if grep -qxF "$k" "$HOST"; then
+                hv=$(getprop "$k")
+                [ "$hv" = "$v" ] || { "$RP" -n "$k" "$v" 2>/dev/null && echo "$k=$hv" >> "$OVR" && \
+                    echo "guest_props: $k=$hv overridden to $v for the session (MT8781 charging/governor)"; }
+            else
+                drop_new "$k" || true
+                echo "$k=$v" >> "$NEW"
+                echo "guest_props: $k=$v for the session (MT8781 charging/governor)"
+            fi
+        done
+        # Low-memory tuning for the 4 GB guest. lmkd reads ro.lmk.* once, in
+        # its own process, at its own start; the host lmkd is already running
+        # when a session begins, so these do not retune lmkd mid-session.
+        # They are set for the next lmkd start (a reboot), and the return
+        # restores the host values. purgeable_assets is a framework prop and
+        # does apply to the guest as soon as its framework reads it.
+        for kv in \
             "ro.lmk.kill_timeout_ms=50" \
             "ro.lmk.critical_upgrade=true" \
             "ro.lmk.upgrade_pressure=40" \
@@ -2065,11 +2083,11 @@ ro.miui.backdrop_sampling_enabled=true"
             if grep -qxF "$k" "$HOST"; then
                 hv=$(getprop "$k")
                 [ "$hv" = "$v" ] || { "$RP" -n "$k" "$v" 2>/dev/null && echo "$k=$hv" >> "$OVR" && \
-                    echo "guest_props: $k=$hv overridden to $v for the session (MT8781 vibrator haptics)"; }
+                    echo "guest_props: $k=$hv overridden to $v for the session (LMK memory defaults)"; }
             else
                 drop_new "$k" || true
                 echo "$k=$v" >> "$NEW"
-                echo "guest_props: $k=$v for the session (MT8781 vibrator haptics)"
+                echo "guest_props: $k=$v for the session (LMK memory defaults)"
             fi
         done
     ;; esac
