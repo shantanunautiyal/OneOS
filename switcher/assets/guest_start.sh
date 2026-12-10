@@ -4528,6 +4528,10 @@ case "${ONEOS_PROFILE:-}" in
         echo "[Pivoted Root] GTA9 perf: CPU ceiling -> vendor max (governor unchanged); Mali ceiling 1100 MHz; GED boost floor cleared"
         # GTA9 maximum-performance mode: vendor-maximum only, no overclocking.
         # Restore every cpufreq policy and Mali devfreq to its own cpuinfo/available maximum.
+        # Also watch for screen recording and boost GPU/CPU during capture to reduce lag.
+        # 4 GB device: aggressively reclaim memory at boot and reduce swap pressure.
+        echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true
+        echo 100 > /proc/sys/vm/vfs_cache_pressure 2>/dev/null || true
         (
             _i=0
             while [ $_i -lt 60 ]; do
@@ -4538,6 +4542,27 @@ case "${ONEOS_PROFILE:-}" in
                 sleep 2; _i=$((_i + 1))
             done
         ) &
+        # Screen recording GPU boost: watch for MediaRecorder/VirtualDisplay start
+        # and raise GED boost floor to level 10 (~1003 MHz) during capture,
+        # then clear it when recording stops. Prevents GPU DVFS stalls on 4 GB device.
+        $BB sh -c '
+            _rec=0
+            while true; do
+                sleep 3
+                if pidof screenrecord mediaserver 2>/dev/null | grep -q . && \
+                   cat /sys/kernel/ged/hal/gpu_sum_loading 2>/dev/null | awk "{exit (\$1 > 1000000) ? 0 : 1}" 2>/dev/null; then
+                    if [ "$_rec" = 0 ]; then
+                        echo 10 > /sys/kernel/ged/hal/custom_boost_gpu_freq 2>/dev/null
+                        _rec=1
+                    fi
+                else
+                    if [ "$_rec" = 1 ]; then
+                        echo 0 > /sys/kernel/ged/hal/custom_boost_gpu_freq 2>/dev/null
+                        _rec=0
+                    fi
+                fi
+            done
+        ' &
         ;;
 esac
 

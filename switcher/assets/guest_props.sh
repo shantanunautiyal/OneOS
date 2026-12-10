@@ -2038,7 +2038,10 @@ ro.miui.backdrop_sampling_enabled=true"
         for kv in \
             "persist.sys.vibrator_intensity=2" \
             "debug.vibrator.off=false" \
-            "ro.vendor.vibrator.hal.supported_effects=-1"; do
+            "ro.vendor.vibrator.hal.supported_effects=-1" \
+            "ro.config.sugov_ext_governor_name=sugov_ext" \
+            "persist.sys.max_charging_current=1800000" \
+            "persist.sys.max_charging_voltage=5000000"; do
             k="${kv%%=*}"; v="${kv#*=}"
             if grep -qxF "$k" "$HOST"; then
                 hv=$(getprop "$k")

@@ -1146,7 +1146,11 @@ samcam_files() {
         echo "sysext framework/oneos-camera-oneui-compat.jar $SAMCAM_SRC/oneos-camera-oneui-compat.jar"
     fi
     echo "sysext etc/floating_feature.xml ${SAMCAM_FF:-/system/etc/floating_feature.xml}"
-    echo "sysext etc/permissions/privapp-permissions-com.sec.android.app.camera.xml /system/etc/permissions/privapp-permissions-com.sec.android.app.camera.xml"
+    # gta9/gta9wifi (SM-X115/X110): One UI ships only the -jdm variant of this file.
+    # Fall back to it so Samsung Camera is not skipped on these tablets.
+    _cam_perm=/system/etc/permissions/privapp-permissions-com.sec.android.app.camera.xml
+    [ -f "$_cam_perm" ] || _cam_perm=$(ls /system/etc/permissions/privapp-permissions-com.sec.android.app.camera*.xml 2>/dev/null | head -1)
+    [ -n "$_cam_perm" ] && echo "sysext etc/permissions/privapp-permissions-com.sec.android.app.camera.xml $_cam_perm"
     for x in semextendedformat secimaging worker_wrapper_compat; do
         echo "sysext etc/permissions/oneos-samcam-$x.xml $SAMCAM_SRC/oneos-samcam-$x.xml"
     done
