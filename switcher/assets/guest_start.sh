@@ -2296,11 +2296,25 @@ af_suspend_false() {
 start2=$(date +%s)
 while [ $(( $(date +%s) - start2 )) -lt 600 ]; do
     sleep 1
-    conn=$(logcat -d -v epoch -T "$start2.000" -s AudioSvc.DevInventory:I 2>/dev/null |         grep "setBluetoothActiveDevice" | grep "state=2" | tail -n 1)
+    conn=$(logcat -d -v epoch -T "$start2.000" -s AudioSvc.DevInventory:I 2>/dev/null | \
+        grep "setBluetoothActiveDevice" | grep "state=2" | tail -n 1)
     if [ -n "$conn" ]; then
-        sleep 1
+        # Root cause: IModule/bluetooth A2DP port is DISABLED after probe-close.
+        # APM calls setDeviceConnectionState and gets error=-38 (DEAD_OBJECT).
+        # Fix: restart vendor.audio-hal-aidl to clear the DISABLED port, then
+        # send A2dpSuspended=false so APM can route to the fresh port.
+        echo "$(date +%T) A2DP state=2: restarting audio HAL to clear DISABLED port" >> "$LOG"
+        setprop ctl.restart vendor.audio-hal-aidl 2>/dev/null || true
+        # Wait for IModule/default to come back (usually 2-4s)
+        n=0
+        while [ $n -lt 15 ]; do
+            sleep 1
+            service check android.hardware.audio.core.IModule/default 2>/dev/null | \
+                grep -q ": found" && break
+            n=$((n + 1))
+        done
         r=$(af_suspend_false)
-        echo "$(date +%T) A2DP active device (state=2): sent A2dpSuspended=false -> $r" >> "$LOG"
+        echo "$(date +%T) A2DP state=2: HAL back after ${n}s, A2dpSuspended=false -> $r" >> "$LOG"
         start2=$(date +%s)
     fi
 done

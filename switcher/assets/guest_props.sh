@@ -2027,6 +2027,30 @@ ro.miui.backdrop_sampling_enabled=true"
             echo "guest_props: $key=0 for the session (suppress ARM gralloc Mapper error 7 on MT8781)"
         fi
     ;; esac
+    # GTA9/gta9wifi (MT8781, Samsung sec-vibrator-aidl): the HAL returns resonantFrequencyHz=NaN
+    # so AOSP VibratorManagerService marks the vibrator as not supporting compose/performEffect.
+    # Keyboard haptics (CLOCK_TICK via performEffect) silently fail as a result.
+    # Set persist.sys.vibrator_intensity to tell Samsung's HAL to use a valid intensity level,
+    # and set debug.vibrator.off=false so the framework does not suppress effects.
+    # Also set ro.vendor.vibrator.hal.supported_effects=-1 to declare all effects supported,
+    # bypassing the frequency-profile validation that blocks performEffect on this HAL.
+    case "${ONEOS_PROFILE:-}" in gta9|gta9wifi)
+        for kv in \
+            "persist.sys.vibrator_intensity=2" \
+            "debug.vibrator.off=false" \
+            "ro.vendor.vibrator.hal.supported_effects=-1"; do
+            k="${kv%%=*}"; v="${kv#*=}"
+            if grep -qxF "$k" "$HOST"; then
+                hv=$(getprop "$k")
+                [ "$hv" = "$v" ] || { "$RP" -n "$k" "$v" 2>/dev/null && echo "$k=$hv" >> "$OVR" && \
+                    echo "guest_props: $k=$hv overridden to $v for the session (MT8781 vibrator haptics)"; }
+            else
+                drop_new "$k" || true
+                echo "$k=$v" >> "$NEW"
+                echo "guest_props: $k=$v for the session (MT8781 vibrator haptics)"
+            fi
+        done
+    ;; esac
     # Disable ColorOS UniRender compose-uni before SurfaceFlinger boots on non-Qualcomm phones
     # (guest_prepare.sh disables sys_global_uni_render_list.xml, which only flips persist after SF
     # already booted with sys.unirender.composeuni.boot=1 and attached UniRenderSurface to Display 1

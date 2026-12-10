@@ -119,7 +119,7 @@ class Mt6789BluetoothRecoveryTest(unittest.TestCase):
         self.assertIn('while [ $n -lt 45 ]', body)
         self.assertIn('sleep 8', body)
         self.assertIn('while [ $waited -lt 25 ]', body)
-        self.assertEqual(2, body.count('exit 0'))
+        self.assertEqual(3, body.count('exit 0'))
         self.assertIn('while [ $attempt -le 2 ]', body)
         self.assertIn('replacement A2DP session STARTED on attempt $attempt', body)
         self.assertIn('A2DP recovery exhausted after 2 attempts', body)
