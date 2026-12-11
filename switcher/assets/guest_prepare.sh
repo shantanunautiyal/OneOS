@@ -1240,6 +1240,7 @@ ArcSoftSpotlight
 ArcStickerEngine
 AudioSolution
 CAF
+c++_shared
 HQFilter
 HQGesture
 HQShot
@@ -5740,6 +5741,20 @@ if [ -n "$CORNERS_APK" ] && [ -f "$STAGE/$CORNERS_APK" ] && [ ! -L "$STAGE/$CORN
             OEM_FILES="$OEM_FILES overlay/OneOSPixelCorners.apk" &&
             echo "Screen corners at this phone's radius ($CORNERS_APK)"
     fi
+fi
+# gta9/gta9wifi haptics (switcher/overlays/haptics_fallback, 12-11): this tablet's Samsung vibrator HAL
+# reports no capabilities and no supported effects, and One UI's dumpsys shows the same, so the motor is a
+# plain timed on/off. AOSP's VibratorManagerService drops every predefined effect (keyboard ticks, touch
+# feedback) unless config_hapticsFallbackToOnOffDirectly is on; One UI's own vibrator service falls back
+# exactly that way. One bool, a static overlay, linked against the Pixel 18 image's framework-res.apk (the
+# hash below), so it goes in only there. It must be in place before zygote; /oem/overlay is scanned then.
+if [ -f "$STAGE/OneOSHapticsFallback.apk" ] && [ ! -L "$STAGE/OneOSHapticsFallback.apk" ] &&
+   [ "$CORNERS_FWR_NOW" = "$PIXEL18_CORNERS_FWR" ] && [ "${ONEOS_GUEST_HAPTICS_FALLBACK:-1}" = 1 ]; then
+    mkdir -p "$STAGE/oem/overlay" &&
+        cp "$STAGE/OneOSHapticsFallback.apk" "$STAGE/oem/overlay/OneOSHapticsFallback.apk" &&
+        chmod 755 "$STAGE/oem" "$STAGE/oem/overlay" && chmod 644 "$STAGE/oem/overlay/OneOSHapticsFallback.apk" &&
+        OEM_FILES="$OEM_FILES overlay/OneOSHapticsFallback.apk" &&
+        echo "Haptics: plain on/off fallback for this tablet's vibrator, as One UI (OneOSHapticsFallback.apk)"
 fi
 # Night Light and Display > Colors for Pixel 18 (switcher/overlays/pixel18_display, 12-06): Google's preview takes
 # both from the panther vendor overlay a Galaxy has not (config_nightDisplayAvailable false, no colour modes: A36).

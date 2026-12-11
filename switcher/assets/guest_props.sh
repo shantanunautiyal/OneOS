@@ -819,16 +819,33 @@ add)
     # Guest property file only; One UI's own are not touched. Qualcomm phones have
     # their own path above. ONEOS_GUEST_BT_OFFLOAD=1 leaves it out.
     # MediaTek AIDL split-module A2DP (gta9/gta9wifi, MT8781, 0.5.65):
-    # Write a marker to $STAGE/data/oneos_guest_bt_sw (readable as /data/oneos_guest_bt_sw
+    # Write a marker to $STAGE/guest_bt_sw (readable as /data/oneos_guest_bt_sw
     # inside the pivoted root) so guest_start.sh can arm the proactive A2dpSuspended=false
     # watch without needing $STAGE (which is undefined after the pivot).
+    # 0.5.74: the marker was gated on `service check .../IModule/bluetooth`, but that service
+    # is registered lazily by audioserver, which starts after this script, so the check was
+    # always false on the tablet and the arm never engaged (12-11: /data/oneos_guest_bt_sw
+    # absent in a live session although IModule/bluetooth was found). The vendor audio HAL's
+    # own files are what the check was standing in for; they are present before the pivot.
     rm -f "$STAGE/data/oneos_guest_bt_sw"
+    rm -f "$STAGE/guest_bt_sw"
     if [ "${ONEOS_GUEST_BT_OFFLOAD:-0}" = 0 ] && \
        case "${ONEOS_PROFILE:-}" in gta9|gta9wifi) true ;; *) false ;; esac && \
        [ "$(getprop ro.soc.manufacturer)" = Mediatek ] && \
-       service check android.hardware.audio.core.IModule/bluetooth 2>/dev/null | grep -q ": found"; then
+       { [ -f /vendor/lib64/android.hardware.audio.core-impl-mediatek.so ] ||
+         [ -f /vendor/lib64/hw/audio.primary.mediatek.so ]; }; then
         : > "$STAGE/data/oneos_guest_bt_sw"
-        echo "guest_props: MTK AIDL A2DP: IModule/bluetooth present; proactive A2dpSuspended=false arm marker written"
+        echo "guest_props: MTK AIDL A2DP: vendor audio module present; proactive A2dpSuspended=false arm marker written"
+        # AOSP AudioService (persist.bluetooth.disableabsvol, default false) sets STREAM_MUSIC
+        # to its maximum when the headset advertises absolute volume. On MT8781 the A2DP
+        # session is not ready at createProxy, so that maximum index plays on the speaker:
+        # the 100% burst. Keep the user's own index. This is not a volume cap.
+        k=persist.bluetooth.disableabsvol
+        hv=$(getprop "$k")
+        if [ "$hv" != true ] && "$RP" -n "$k" true 2>/dev/null; then
+            echo "$k=${hv:-}" >> "$OVR"
+            echo "guest_props: $k=true for the session (AOSP absolute volume was driving STREAM_MUSIC to max on the speaker)"
+        fi
     fi
     SAMCAP=$(getprop persist.bluetooth.samsung.a2dp_offload.cap)
     case "$(getprop ro.soc.manufacturer)" in Samsung|S.LSI) _sam_soc=1 ;; *) _sam_soc=0 ;; esac

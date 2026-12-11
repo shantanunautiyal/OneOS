@@ -1603,7 +1603,7 @@ if [ -f /data/guest_audio.flag ]; then
          [ "$_a2dp_sam" = 1 ]; }; then
         echo "=== $(date '+%F %T') session: Bluetooth stream watch (sam=$_a2dp_sam aidl=$_a2dp_aidl sw=$_a2dp_sw; A2dpSuspended=false / Exynos offload only on Samsung SoC + --reroute)" >> /data/oneos_a2dp.log
         # 0.5.59 (A56 ColorOS 003a2832): One UI global log.tag=E hides HAL messages; enable session log tags (restored on return).
-        for tl in audio_hw_playback:W audio_hw_HalOdmAdapter:I audio_hw_a2dp_proxy:I audio_hw_proxy2:I AHAL_StreamBluetooth:D AHAL_BluetoothAudioPort:I; do
+        for tl in audio_hw_playback:W audio_hw_HalOdmAdapter:I audio_hw_a2dp_proxy:I audio_hw_proxy2:I AHAL_StreamBluetooth:D AHAL_BluetoothAudioPort:I AHAL_ModuleBluetooth:I BTAudioSessionAidl:I; do
             setprop "log.tag.${tl%%:*}" "${tl#*:}" 2>/dev/null
         done
         $BB sh -c 'bb=$1; sam=$2; aidl=$3; sw=${4:-0}; mtk_aidl=${5:-0}; last=0; fails=0; sent=0; a2dp_armed=0; skips=0
@@ -1614,13 +1614,19 @@ if [ -f /data/guest_audio.flag ]; then
             exynos_mod_param() {
                 /system/bin/sh /data/oneos_genv.sh /system/bin/env CLASSPATH=/data/oneos_edm_stub.dex /system/bin/app_process /system/bin OneOSAudioParam --exynos-module "$@"
             }
-            logcat -v brief -T 1 -s AHAL_StreamBluetooth:D AHAL_BluetoothAudioPort:I audio_hw_playback:W audio_hw_a2dp_proxy:I audio_hw_proxy2:I audio_hw_HalOdmAdapter:V 2>/dev/null | while IFS= read -r l; do
+            logcat -v brief -T 1 -s AHAL_StreamBluetooth:D AHAL_BluetoothAudioPort:I AHAL_ModuleBluetooth:I BTAudioSessionAidl:I audio_hw_playback:W audio_hw_a2dp_proxy:I audio_hw_proxy2:I audio_hw_HalOdmAdapter:V 2>/dev/null | while IFS= read -r l; do
                 proactive=0
                 act=key
                 case "$l" in
                     *"disconnected BT A2DP Out Device"*)
                         a2dp_armed=0; sent=0; fails=0; skips=0
                         continue ;;
+                    *"ENCODING_DATAPATH is not ready"*|*"createProxy failed"*)
+                        # MT8781 fails here, before "connected BT A2DP Out Device" is ever logged.
+                        # Do not restart the audio HAL: that kills the session this line just opened.
+                        [ "$mtk_aidl" = 1 ] && [ "$a2dp_armed" = 0 ] || continue
+                        a2dp_armed=1
+                        proactive=2 ;;
                     *"connected BT A2DP Out Device"*)
                         # Proactive arm: Samsung AIDL (sam=1, sw=0) or MTK AIDL (mtk_aidl=1, sw=1 is fine).
                         { { [ "$sam" = 1 ] && [ "$sw" = 0 ]; } || [ "$mtk_aidl" = 1 ]; } && [ "$aidl" = 1 ] && [ "$a2dp_armed" = 0 ] || continue
@@ -1639,7 +1645,7 @@ if [ -f /data/guest_audio.flag ]; then
                     *) continue ;;
                 esac
                 now=$($bb date +%s)
-                [ "$proactive" = 1 ] || [ $((now - last)) -ge 3 ] || continue
+                [ "$proactive" != 0 ] || [ $((now - last)) -ge 3 ] || continue
                 last=$now
                 cs=$(dumpsys telephony.registry 2>/dev/null | $bb grep -m1 -o "mCallState=[0-9]*" | $bb grep -o "[0-9]*$")
                 [ "${cs:-0}" = 0 ] || continue
@@ -1654,20 +1660,11 @@ if [ -f /data/guest_audio.flag ]; then
                     fi
                     a2dp_armed=1
                     r_conn=$(exynos_mod_param "l_a2dp_format=2097152" "connect=128;format=2097152" 2>&1 | tr -s " \n" " " | head -c 240)
-                elif [ "$mtk_aidl" = 1 ] && [ "$proactive" = 1 ]; then
-                    # MTK AIDL (gta9 MT8781): A2DP port stays DISABLED after probe-close (error -38 DEAD_OBJECT).
-                    # Restart vendor.audio-hal-aidl to clear the DISABLED port, then send A2dpSuspended=false.
-                    # Same approach as Exynos fix (bfe4fd6), confirmed working on rabbit-r1 / crDroid.
+                elif [ "$mtk_aidl" = 1 ] && [ "$proactive" != 0 ]; then
+                    # Session is not ready at createProxy. A2dpSuspended=false is what the HAL
+                    # needs to leave DISABLED. Restarting vendor.audio-hal-aidl here drops the
+                    # session the provider just started, so it is not restarted.
                     $bb usleep 300000 2>/dev/null || sleep 1
-                    setprop ctl.restart vendor.audio-hal-aidl 2>/dev/null
-                    $bb usleep 500000 2>/dev/null || sleep 1
-                    # Wait for IModule/bluetooth to re-register
-                    i=0
-                    while [ $i -lt 20 ]; do
-                        service check android.hardware.audio.core.IModule/bluetooth 2>/dev/null | grep -q ": found" && break
-                        $bb usleep 100000 2>/dev/null || sleep 1
-                        i=$((i + 1))
-                    done
                     a2dp_armed=1
                 fi
                 r=$(af_param "A2dpSuspended=false" 2>&1 | tr -s " \n" " " | head -c 80)
@@ -2341,22 +2338,11 @@ while [ $(( $(date +%s) - start2 )) -lt 600 ]; do
     conn=$(logcat -d -v epoch -T "$start2.000" -s AudioSvc.DevInventory:I 2>/dev/null | \
         grep "setBluetoothActiveDevice" | grep "state=2" | tail -n 1)
     if [ -n "$conn" ]; then
-        # Root cause: IModule/bluetooth A2DP port is DISABLED after probe-close.
-        # APM calls setDeviceConnectionState and gets error=-38 (DEAD_OBJECT).
-        # Fix: restart vendor.audio-hal-aidl to clear the DISABLED port, then
-        # send A2dpSuspended=false so APM can route to the fresh port.
-        echo "$(date +%T) A2DP state=2: restarting audio HAL to clear DISABLED port" >> "$LOG"
-        setprop ctl.restart vendor.audio-hal-aidl 2>/dev/null || true
-        # Wait for IModule/default to come back (usually 2-4s)
-        n=0
-        while [ $n -lt 15 ]; do
-            sleep 1
-            service check android.hardware.audio.core.IModule/default 2>/dev/null | \
-                grep -q ": found" && break
-            n=$((n + 1))
-        done
+        # The port is not ready yet. A2dpSuspended=false re-enables it.
+        # Do not restart vendor.audio-hal-aidl: that kills the session.
+        sleep 1
         r=$(af_suspend_false)
-        echo "$(date +%T) A2DP state=2: HAL back after ${n}s, A2dpSuspended=false -> $r" >> "$LOG"
+        echo "$(date +%T) A2DP state=2: A2dpSuspended=false -> $r" >> "$LOG"
         start2=$(date +%s)
     fi
 done
@@ -4573,24 +4559,26 @@ case "${ONEOS_PROFILE:-}" in
             [ -n "$_hw" ] && echo "$_hw" > "$_p/scaling_max_freq" 2>/dev/null || true
         done
         # Mali-G57 max: 1100 MHz. Raise the devfreq ceiling to vendor maximum.
-        # The governor (simple_ondemand) stays in place and scales with GPU load.
         if [ -r /sys/class/devfreq/13000000.mali/available_frequencies ]; then
             _gmax=$(cat /sys/class/devfreq/13000000.mali/available_frequencies | tr ' ' '\n' | sort -n | tail -n 1)
             [ -n "$_gmax" ] && echo "$_gmax" > /sys/class/devfreq/13000000.mali/max_freq 2>/dev/null || true
         fi
-        # Samsung's vendor.samsung.hardware.hyper-service sets custom_boost_gpu_freq=37
-        # (GED level 37 = 390 MHz floor lock), pinning the Mali DVFS at idle speed
-        # even though the ceiling (custom_upbound_gpu_freq=0 = level 0 = 1100 MHz)
-        # is already open. Write 0 to remove the floor lock; simple_ondemand then
-        # scales freely from idle up to 1100 MHz based on actual GPU load.
+        # 0.5.73: the Mali clock, measured on the tablet (12-11 12:12). The vendor's governor
+        # is "dummy": Mediatek GED (the kernel GPU DVFS driver) does the scaling. Clearing
+        # hyper-service's boost lock and leaving GED alone keeps the clock at 390 MHz through a
+        # 2D UI (1003 MHz only after a floor was written), which is where the dropped frames
+        # come from. simple_ondemand cannot replace it either: its load node
+        # (/sys/class/devfreq/13000000.mali/load) reads empty. So hold the devfreq floor at
+        # 700 MHz, inside the vendor's own 390..1100 MHz table with no overclock, and GED
+        # scales from there to the 1100 MHz ceiling. The loop below re-asserts it, because
+        # vendor.samsung.hardware.hyper-service keeps writing its own floor back, and drops it
+        # to the vendor idle 390 MHz while the user has battery saver on.
+        _gmn=700000000
+        [ "$(timeout 3 settings get global low_power 2>/dev/null)" = 1 ] && _gmn=390000000
+        echo "$_gmn" > /sys/class/devfreq/13000000.mali/min_freq 2>/dev/null || true
         echo 0 > /sys/kernel/ged/hal/custom_boost_gpu_freq 2>/dev/null || true
-        # 0.5.70: the governor is "dummy" on this tablet (GED controls the clock), not
-        # simple_ondemand as this block assumed, so the GPU sat at its 390 MHz floor.
-        # Ask for simple_ondemand when the driver offers it; GED keeps working on top.
-        if grep -qw simple_ondemand /sys/class/devfreq/13000000.mali/available_governors 2>/dev/null; then
-            echo simple_ondemand > /sys/class/devfreq/13000000.mali/governor 2>/dev/null || true
-        fi
-        echo "[Pivoted Root] GTA9 perf: CPU ceiling -> vendor max (governor unchanged); Mali ceiling 1100 MHz; GED boost floor cleared; zram-aware swappiness 100, swap readahead 0, eMMC readahead 512 KB"
+        echo 0 > /sys/kernel/ged/hal/custom_upbound_gpu_freq 2>/dev/null || true
+        echo "[Pivoted Root] GTA9 perf: CPU ceiling -> vendor max (governor unchanged); Mali floor 700 MHz, ceiling 1100 MHz (vendor range, GED scales); battery saver drops the floor to 390 MHz; zram-aware swappiness 100, swap readahead 0, eMMC readahead 512 KB"
         # 0.5.71: record what this tablet's Samsung vibrator HAL answers to the AOSP framework.
         # One UI's own framework builds its vibrator from id 0 whatever the HAL reports, while
         # AOSP's VibratorManagerService asks the manager for its ids and, when it gets none,
@@ -4622,15 +4610,19 @@ case "${ONEOS_PROFILE:-}" in
             done
         done
         # GTA9 maximum-performance mode: vendor-maximum only, no overclocking.
-        # Samsung's vendor.samsung.hardware.hyper-service continuously resets
-        # custom_boost_gpu_freq=37 (390 MHz floor lock). Run a persistent loop
-        # to keep clearing it so simple_ondemand scales freely to 1100 MHz.
+        # vendor.samsung.hardware.hyper-service keeps writing its own GED floor back, and
+        # GED falls to 390 MHz whenever the devfreq floor is not held, so re-assert both
+        # here (0.5.73). Battery saver is the user's own power-saving choice: honour it by
+        # dropping the floor to the vendor idle clock.
         $BB sh -c '
             while true; do
                 sleep 5
-                v=$(cat /sys/kernel/ged/hal/custom_boost_gpu_freq 2>/dev/null | head -1 | tr -d " \n")
-                # Only clear if hyper-service locked it (non-zero = floor lock active)
+                v=$(head -1 /sys/kernel/ged/hal/custom_boost_gpu_freq 2>/dev/null | tr -d " \n")
                 [ "${v:-0}" != "0" ] && echo 0 > /sys/kernel/ged/hal/custom_boost_gpu_freq 2>/dev/null
+                lp=$(timeout 3 settings get global low_power 2>/dev/null)
+                if [ "$lp" = "1" ]; then g=390000000; else g=700000000; fi
+                m=$(cat /sys/class/devfreq/13000000.mali/min_freq 2>/dev/null)
+                [ "$m" != "$g" ] && echo "$g" > /sys/class/devfreq/13000000.mali/min_freq 2>/dev/null
             done
         ' &
         (

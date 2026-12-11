@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- This tablet's Samsung vibrator HAL (MT8781, sec-vibrator-aidl) reports no
+         capabilities and no supported effects: One UI's dumpsys shows the same
+         (capabilities=[], supportedEffects=[], 12-11 11:34). AOSP's
+         VibratorManagerService then refuses every predefined effect (keyboard
+         ticks and touch feedback) unless the framework is allowed to play the
+         unsupported effect as a plain timed on/off, which is what One UI's own
+         vibrator service does. The kernel node takes duration+activate and the
+         motor works (manual 300 ms gives activate=1, bri=255). -->
+    <bool name="config_hapticsFallbackToOnOffDirectly">true</bool>
+</resources>

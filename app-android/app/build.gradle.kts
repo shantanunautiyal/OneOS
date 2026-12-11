@@ -217,6 +217,9 @@ val sessionScripts: Map<String, File> = linkedMapOf(
     // 0.5.62: Samsung SoundBoosterPlus as an AIDL effect for guests on Qualcomm Galaxies (switcher/native/sbaidl).
     "liboneos_sbaidl.so" to File(repoRoot, "switcher/assets/liboneos_sbaidl.so"),
     "OneOSRcdCorners.apk" to File(repoRoot, "switcher/assets/OneOSRcdCorners.apk"),
+    // 0.5.72: gta9/gta9wifi haptics (switcher/overlays/haptics_fallback): config_hapticsFallbackToOnOffDirectly
+    // for the Pixel 18 image, so the framework plays this tablet's on/off-only vibrator, as One UI does.
+    "OneOSHapticsFallback.apk" to File(repoRoot, "switcher/assets/OneOSHapticsFallback.apk"),
     // Tab S9 FE (SM-X510) One UI 9.5 LCD brightness floor (switcher/overlays/tab_s9_fe_brightness).
     "OneOSTabS9FeBrightness.apk" to File(repoRoot, "switcher/assets/OneOSTabS9FeBrightness.apk"),
     // Tab S9 FE (SM-X510) One UI 9.5 host SamsungCamera OneUiVersion compat shim (switcher/overlays/tab_s9_fe_cam_compat).
@@ -656,8 +659,8 @@ android {
         // 0.5.00 (129, published 11-13): every system on the S23 family (SM8550, HIDL audio HAL) plays A2DP through
         // the vendor's Bluetooth module with offload off, as One UI does; 0.4.99's bridge got the session but the
         // offload path failed with -38 (ColorOS 7eeafc87, 5528e31a; Pixel e353ca45). Not tried yet.
-        versionCode = 214
-        versionName = "0.5.71"
+        versionCode = 217
+        versionName = "0.5.74"
         // 0.4.56 (73), TEST CHANNEL ONLY: the Find N6 set's Theme Store logs every OkHttp request and reply (n6g_r7,
         // patches/theme_store_netlog.py) for the owner's "No Data" log; the next public build goes back to n6g_r6.
         // Send to the OneOS team (0.4.29, both editions): the report service's

@@ -99,9 +99,9 @@ class Mt6789BluetoothRecoveryTest(unittest.TestCase):
 
     def test_trigger_requires_both_the_specific_hal_failure_and_active_a2dp(self):
         body = START.split("<<'BTRECOVEREOF'\n", 1)[1].split("\nBTRECOVEREOF", 1)[0]
-        self.assertIn("grep -F 'session_type=A2DP_SOFTWARE_ENCODING_DATAPATH'", body)
-        self.assertIn("grep -F 'state=DISABLED failure'", body)
-        self.assertIn("dumpsys bluetooth_manager 2>/dev/null | grep -q '<- ACTIVE'", body)
+        self.assertIn('A2DP_(SOFTWARE|HARDWARE_OFFLOAD)_ENCODING_DATAPATH', body)
+        self.assertIn('DISABLED failure|is not ready', body)
+        self.assertIn('A2dpStateMachine.*(Connected|Active)', body)
         self.assertNotIn('factoryReset', body)
 
     def test_it_retries_at_most_once_and_records_the_result(self):
@@ -121,7 +121,7 @@ class Mt6789BluetoothRecoveryTest(unittest.TestCase):
         self.assertIn('while [ $waited -lt 25 ]', body)
         self.assertEqual(3, body.count('exit 0'))
         self.assertIn('while [ $attempt -le 2 ]', body)
-        self.assertIn('replacement A2DP session STARTED on attempt $attempt', body)
+        self.assertIn('replacement A2DP device is active on attempt $attempt', body)
         self.assertIn('A2DP recovery exhausted after 2 attempts', body)
         self.assertIn('while [ $i -lt 300 ]', body)
 
