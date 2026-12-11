@@ -983,6 +983,67 @@ if [ $SAMCAM_IMAGE = 1 ] && [ ! -L "$SAMCAM_SRC" ] && [ "${ONEOS_GUEST_SAMSUNG_C
             echo "Samsung Camera: ${SAMCAM_TAR##*/} did not unpack"
     fi
 fi
+# gta9/gta9wifi (Galaxy Tab A9, SM-X115/X110, MT8781): this tablet's own Samsung Camera from its own
+# One UI, with the tablet's own native libraries, in place of the set's S26 Ultra camera. The S26
+# Ultra camera needs 72 libraries this One UI does not have (libAEBHDR_wrapper, libAIQSolution_MPI,
+# libcore2nativeutil, libsecimaging_pdk...): on 12-11 the whole stack bound (68 + 13 files) and the
+# app died in those dlopen()s. This tablet's APK is Samsung's build for its MediaTek sensors (55.8 MB
+# and no native code of its own: every library it loads is one of the tablet's /system/lib64), so its
+# dependencies are the device's, not the set's. The set's framework pieces stay (semextendedformat,
+# secimaging, oneos-camera-compat, scamera_sdk_util, hidden API allowlist, the filter and gallery
+# stubs): those are what makes a Samsung camera run on this guest's framework.
+# ONEOS_GTA9_HOST_CAMERA=0 keeps the set's camera.
+if [ $SAMCAM_IMAGE = 1 ] && [ -d "$SAMCAM_SRC" ] && [ ! -L "$SAMCAM_SRC" ] &&
+   [ "${ONEOS_GUEST_SAMSUNG_CAMERA:-1}" = 1 ] && [ "${ONEOS_GTA9_HOST_CAMERA:-1}" = 1 ]; then
+    case "${ONEOS_PROFILE:-}" in
+        gta9|gta9wifi)
+            GTA9_HCAM=""
+            for c in /system/priv-app/SamSungCamera/SamSungCamera.apk \
+                     /system/priv-app/SamsungCamera/SamsungCamera.apk \
+                     /system/app/SamSungCamera/SamSungCamera.apk; do
+                [ -f "$c" ] && [ ! -L "$c" ] && { GTA9_HCAM="$c"; break; }
+            done
+            if [ -z "$GTA9_HCAM" ]; then
+                echo "Samsung Camera: no SamsungCamera.apk in this tablet's One UI; keeping the set's camera"
+            else
+                hst="hostcam:$(stat -c %s:%Y "$GTA9_HCAM")"
+                if [ "$(cat "$SAMCAM_SRC/.from_hostcam" 2>/dev/null)" != "$hst" ]; then
+                    [ -f "$SAMCAM_SRC/libs.txt" ] && [ ! -f "$SAMCAM_SRC/libs_tar.txt" ] &&
+                        cp "$SAMCAM_SRC/libs.txt" "$SAMCAM_SRC/libs_tar.txt"
+                    if cp "$GTA9_HCAM" "$SAMCAM_SRC/SamsungCamera.apk"; then
+                        { for p in /system/lib64/*.camera.samsung.so /system/lib64/*.arcsoft.so \
+                                 /system/lib64/*.media.samsung.so /system/lib64/*.snap.samsung.so \
+                                 /system/lib64/*.edensdk.samsung.so /system/lib64/*.vexfwk.samsung.so \
+                                 /system/lib64/*.quram.so /system/lib64/*.spenocr.samsung.so \
+                                 /system/lib64/*.enhanceX.samsung.so /system/lib64/libarcsoft_*.so \
+                                 /system/lib64/libdualcam_portraitlighting*.so \
+                                 /system/lib64/libseccameracore2.so \
+                                 /system/lib64/libhigh_dynamic_range_bokeh.so \
+                                 /system/lib64/libtensorflowLite2_11_0_dynamic_camera.so \
+                                 /system/lib64/libjxl.so /system/lib64/libSlowShutter-core.so \
+                                 /system/lib64/libppvdis_wrapper.so /system/lib64/libsemimagecrop.so \
+                                 /system/lib64/libOpenMAXAL.so \
+                                 /system/lib64/vendor.samsung_slsi.hardware.eden_runtime_aidl-V1-ndk.so; do
+                              [ -f "$p" ] || continue
+                              b="${p##*/}"
+                              # Never replace a library this image has of its own (the rule the
+                              # JNI binds below already follow).
+                              [ -s "$ROOTFS/system/lib64/$b" ] && continue
+                              echo "$b system"
+                          done
+                          # The set's two APEX-held codecs, staged in samcam_build.
+                          [ -f "$SAMCAM_SRC/libs_tar.txt" ] && awk '$2 == "apex" { print }' "$SAMCAM_SRC/libs_tar.txt"
+                        } | sort -u > "$SAMCAM_SRC/libs.txt"
+                        echo "$hst" > "$SAMCAM_SRC/.from_hostcam"
+                        $BB chcon u:object_r:system_file:s0 "$SAMCAM_SRC/SamsungCamera.apk" 2>/dev/null || true
+                        echo "Samsung Camera: this tablet's own camera ($GTA9_HCAM) and its own $(grep -cv ' apex$' "$SAMCAM_SRC/libs.txt") native libraries from /system/lib64, in place of the set's S26 Ultra camera"
+                    else
+                        echo "!!! Samsung Camera: could not copy $GTA9_HCAM; keeping the set's camera"
+                    fi
+                fi
+            fi ;;
+    esac
+fi
 # scamera_sdk_util.jar must be OneOS's (scripts/samsung-camera/scamera_util:
 # CustomInterfaceHelper's CameraDevice.setParameters sent by SamsungParams).
 # One UI's own calls a method no guest framework has ("Fail to set samsung
@@ -11040,9 +11101,19 @@ fi
 # buffer error); the phone's own was made for that sensor and chip. One UI's /system/priv-app/SamsungCamera bound
 # read-only over the image's; its data cleared once when the camera changes, as below.
 # ONEOS_ONEUI_HOST_CAMERA=0 keeps the A36's on these phones too.
+# The Galaxy Tab A9 (SM-X115/X110) spells this folder /system/priv-app/SamSungCamera, the A and M
+# phones /system/priv-app/SamsungCamera. Take whichever spelling this One UI has; with the exact
+# SamsungCamera name hard-coded these host-camera paths never matched on a Tab A9.
 HCAM_DIR=/system/priv-app/SamsungCamera
+HCAM_APK="$HCAM_DIR/SamsungCamera.apk"
+if [ ! -f "$HCAM_DIR/SamsungCamera.apk" ] && [ -f /system/priv-app/SamSungCamera/SamSungCamera.apk ]; then
+    HCAM_DIR=/system/priv-app/SamSungCamera
+    HCAM_APK=/system/priv-app/SamSungCamera/SamSungCamera.apk
+fi
+# Tab S9 FE: the phone's own Samsung Camera from its One UI, with staged host libs
+# (ONEUI95_TAB_S9_FE gate above). Uses a compat JAR for worker_wrapper.
 if [ "$A17_ON_A16" != 1 ] && [ "$ONEUI95_TAB_S9_FE" = 1 ] && [ "${TAB_CAM_COMPAT:-0}" = 1 ] && [ "${ONEOS_ONEUI_HOST_CAMERA:-1}" = 1 ] &&
-   [ -d "$OAC_DST" ] && [ ! -L "$OAC_DST" ] && [ -f "$HCAM_DIR/SamsungCamera.apk" ] && [ ! -L "$HCAM_DIR/SamsungCamera.apk" ] &&
+   [ -d "$OAC_DST" ] && [ ! -L "$OAC_DST" ] && [ -f "$HCAM_APK" ] && [ ! -L "$HCAM_APK" ] &&
    [ -f "$GUEST_SYSTEM_EXT/framework/OneOSTabS9FeCamCompat.jar" ] &&
    [ -f "$ROOTFS/system/etc/permissions/worker_wrapper_compat.xml" ] && [ ! -L "$ROOTFS/system/etc/permissions/worker_wrapper_compat.xml" ]; then
     TFC_DIR="$STAGE/tab_s9_fe_cam/SamsungCamera"
@@ -11069,7 +11140,7 @@ if [ "$A17_ON_A16" != 1 ] && [ "$ONEUI95_TAB_S9_FE" = 1 ] && [ "${TAB_CAM_COMPAT
         [ -f "$hlib" ] || continue
         stat -c '%n:%s:%Y' "$hlib" 2>/dev/null
     done | sort -u | sha256sum | cut -c1-16)"
-    TFC_ST="$(stat -c %s:%Y "$HCAM_DIR/SamsungCamera.apk" 2>/dev/null):$TFC_LIBS_ST:host-camera-libs-v3"
+    TFC_ST="$(stat -c %s:%Y "$HCAM_APK" 2>/dev/null):$TFC_LIBS_ST:host-camera-libs-v3"
     tab_cam_stage_host_libs() {
         for hlib in /system/lib64/*.camera.samsung.so /system/lib64/*.arcsoft.so \
             /system/lib64/*.vexfwk.samsung.so /system/lib64/*.polarr.so /system/lib64/*.quram.so \
@@ -11150,7 +11221,7 @@ if [ "$A17_ON_A16" != 1 ] && [ "$ONEUI95_TAB_S9_FE" = 1 ] && [ "${TAB_CAM_COMPAT
     }
     if [ "$(cat "$STAGE/tab_s9_fe_cam/.from_host" 2>/dev/null)" != "$TFC_ST" ] || [ ! -f "$TFC_DIR/SamsungCamera.apk" ]; then
         rm -rf "$STAGE/tab_s9_fe_cam" && mkdir -p "$TFC_DIR/lib/arm64" &&
-            cp "$HCAM_DIR/SamsungCamera.apk" "$TFC_DIR/SamsungCamera.apk" &&
+            cp "$HCAM_APK" "$TFC_DIR/SamsungCamera.apk" &&
             tab_cam_stage_host_libs && echo "$TFC_ST" > "$STAGE/tab_s9_fe_cam/.from_host" ||
             echo "!!! Camera: failed to stage host Tab S9 FE SamsungCamera.apk/native libraries"
     fi
@@ -11205,13 +11276,13 @@ if [ "$A17_ON_A16" != 1 ] && [ "$ONEUI95_TAB_S9_FE" = 1 ] && [ "${TAB_CAM_COMPAT
 fi
 if [ "$A17_ON_A16" != 1 ] && [ $ONEUI_A_CAMERA = 0 ] && grep -q '^ro.build.version.oneui=' "$ROOTFS/system/build.prop" 2>/dev/null && [ "${ONEOS_ONEUI_A_CAMERA:-1}" = 1 ] &&
    [ "${ONEOS_ONEUI_HOST_CAMERA:-1}" = 1 ] && [ -d "$OAC_DST" ] && [ ! -L "$OAC_DST" ] &&
-   [ -f "$HCAM_DIR/SamsungCamera.apk" ] && [ ! -L "$HCAM_DIR" ] && [ ! -L "$HCAM_DIR/SamsungCamera.apk" ]; then
+   [ -f "$HCAM_APK" ] && [ ! -L "$HCAM_DIR" ] && [ ! -L "$HCAM_APK" ]; then
     case "$(getprop ro.product.model):$(getprop ro.soc.manufacturer):$(getprop ro.board.platform)" in
         SM-[AM]*:[Mm]ediatek:*|SM-[AM]*:MediaTek:*|SM-[AM]*:MEDIATEK:*|SM-[AM]*:*:mt[0-9]*)
             $BB umount -l "$OAC_DST" 2>/dev/null || true
-            if $BB mount --bind "$HCAM_DIR" "$OAC_DST" && $BB mount -o remount,bind,ro "$OAC_DST" 2>/dev/null; [ -f "$OAC_DST/SamsungCamera.apk" ]; then
+            if $BB mount --bind "$HCAM_DIR" "$OAC_DST" && $BB mount -o remount,bind,ro "$OAC_DST" 2>/dev/null; [ -f "$OAC_DST/$(basename "$HCAM_APK")" ]; then
                 ONEUI_A_CAMERA=1
-                OAC_ID="host:$(sha256sum "$HCAM_DIR/SamsungCamera.apk" | cut -c1-16)"
+                OAC_ID="host:$(sha256sum "$HCAM_APK" | cut -c1-16)"
                 if [ "$(cat "$STAGE/data/oneos_camera_variant" 2>/dev/null)" != "$OAC_ID" ]; then
                     for d in "$STAGE/data/user/0/com.sec.android.app.camera" "$STAGE/data/user_de/0/com.sec.android.app.camera"; do
                         [ -d "$d" ] && [ ! -L "$d" ] && rm -rf "${d:?}"/shared_prefs "${d:?}"/databases "${d:?}"/files "${d:?}"/cache 2>/dev/null

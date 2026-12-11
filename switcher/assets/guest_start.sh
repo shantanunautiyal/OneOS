@@ -1655,8 +1655,19 @@ if [ -f /data/guest_audio.flag ]; then
                     a2dp_armed=1
                     r_conn=$(exynos_mod_param "l_a2dp_format=2097152" "connect=128;format=2097152" 2>&1 | tr -s " \n" " " | head -c 240)
                 elif [ "$mtk_aidl" = 1 ] && [ "$proactive" = 1 ]; then
-                    # MTK AIDL: port needs ~300 ms after connect before A2dpSuspended=false takes.
+                    # MTK AIDL (gta9 MT8781): A2DP port stays DISABLED after probe-close (error -38 DEAD_OBJECT).
+                    # Restart vendor.audio-hal-aidl to clear the DISABLED port, then send A2dpSuspended=false.
+                    # Same approach as Exynos fix (bfe4fd6), confirmed working on rabbit-r1 / crDroid.
                     $bb usleep 300000 2>/dev/null || sleep 1
+                    setprop ctl.restart vendor.audio-hal-aidl 2>/dev/null
+                    $bb usleep 500000 2>/dev/null || sleep 1
+                    # Wait for IModule/bluetooth to re-register
+                    i=0
+                    while [ $i -lt 20 ]; do
+                        service check android.hardware.audio.core.IModule/bluetooth 2>/dev/null | grep -q ": found" && break
+                        $bb usleep 100000 2>/dev/null || sleep 1
+                        i=$((i + 1))
+                    done
                     a2dp_armed=1
                 fi
                 r=$(af_param "A2dpSuspended=false" 2>&1 | tr -s " \n" " " | head -c 80)

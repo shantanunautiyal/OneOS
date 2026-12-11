@@ -6541,6 +6541,14 @@ fi
 # (only the status then); ONEOS_GUEST_THERMAL_MAP=0 leaves the HAL's.
 rm -f "$STAGE/heat_cap.active" "$STAGE/charge_bridge.active"
 HEAT_CAP=0; [ "${ONEOS_HEAT_CAP:-1}" = 1 ] && HEAT_CAP=1
+# The skin table (45, 47, 50 C skin: 80, 65, 50% of every policy's top clock). A 4 GB tablet that
+# holds a whole guest in RAM sits at 45-50 C skin in ordinary use, so on gta9/gta9wifi the default
+# table capped it to 65% (1.3/2.0 GHz, 1.4/2.2 GHz) within two minutes of a boot (12-11 01:07:
+# skin 48.3 C). Shift those three up 5 C for these tablets; every other phone keeps One UI's.
+case "${ONEOS_PROFILE:-}" in
+    gta9|gta9wifi) HCAP_T1=50; HCAP_T2=53; HCAP_T3=56 ;;
+    *)             HCAP_T1=45; HCAP_T2=47; HCAP_T3=50 ;;
+esac
 GUEST_THERMAL_MAP=0
 # 0.5.56: Evolution X (evox17-*) too, the same Pixel framework and JobScheduler (EvoX audit, 12-01).
 [ "${ONEOS_GUEST_THERMAL_MAP:-1}" = 1 ] && grep -qE '^  "image": "(pixel|evox)' "$STAGE/.oneos_stage" 2>/dev/null && GUEST_THERMAL_MAP=1
@@ -6569,7 +6577,7 @@ if [ $HEAT_CAP = 1 ] || [ $GUEST_THERMAL_MAP = 1 ] || [ $CHARGE_BRIDGE = 1 ]; th
     BLCD=/sys/class/power_supply/battery/lcd
     BSIOP=/sys/class/power_supply/battery/siop_level
     if [ $HEAT_CAP = 1 ]; then
-        echo \"# \$(date) OneOS heat cap: from 45, 47, 50 C skin every CPU policy at 80, 65, 50% of its top clock (2 C hysteresis); charging with the screen on, from 39.5, 42 C battery (or 44, 48 C direct charger) 80, 65%\" > \$F
+        echo \"# \$(date) OneOS heat cap: from $HCAP_T1, $HCAP_T2, $HCAP_T3 C skin every CPU policy at 80, 65, 50% of its top clock (2 C hysteresis); charging with the screen on, from 39.5, 42 C battery (or 44, 48 C direct charger) 80, 65%\" > \$F
     else
         echo \"# \$(date) OneOS heat cap off (Cool down when hot): the guest thermal/charging bridge only\" > \$F
     fi
@@ -6683,7 +6691,7 @@ if [ $HEAT_CAP = 1 ] || [ $GUEST_THERMAL_MAP = 1 ] || [ $CHARGE_BRIDGE = 1 ]; th
             fi
         fi
         if [ -n \"\$sk\" ] && [ $HEAT_CAP = 1 ]; then
-            new=\$(awk -v s=\"\$sk\" -v l=\$lvl 'BEGIN { t[1] = 45; t[2] = 47; t[3] = 50; while (l < 3 && s >= t[l + 1]) l++; while (l > 0 && s < t[l] - 2) l--; print l }')
+            new=\$(awk -v s=\"\$sk\" -v l=\$lvl -v t1=$HCAP_T1 -v t2=$HCAP_T2 -v t3=$HCAP_T3 'BEGIN { t[1] = t1+0; t[2] = t2+0; t[3] = t3+0; while (l < 3 && s >= t[l + 1]) l++; while (l > 0 && s < t[l] - 2) l--; print l }')
             # 0.5.31 + all-charger extension + 0.5.57/0.5.59 warm/dex2oat gate: charging with the screen on.
             # One UI's SSRM holds peak boost clocks back while charging so CPU draw never exceeds PDIC/AFC/PPS
             # input current; apply both direct-charger temperature (44/48 C, 2 C hysteresis) and battery
