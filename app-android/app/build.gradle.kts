@@ -368,6 +368,11 @@ abstract class OneOsFilesTask : DefaultTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val packages: DirectoryProperty
 
+    /** RootScript.kt: its SCRIPTS list is what AppAssets checks the packed scripts against. */
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val rootScriptList: RegularFileProperty
+
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
@@ -469,6 +474,23 @@ abstract class OneOsFilesTask : DefaultTask() {
             put(f, sum)
             scriptSums[n] = sum
         }
+        // The packaged scripts list must be exactly RootScript.SCRIPTS plus the A16 installd
+        // table (AppAssets.INSTALLD_A16): the app refuses to stage anything else at Step 1.
+        run {
+            val kotlinList = rootScriptList.get().asFile
+            val block = Regex("val SCRIPTS: List<String> = listOf\\(([\\s\\S]*?)\\)\\n")
+                .find(kotlinList.readText())?.groupValues?.get(1)
+                ?: throw GradleException("RootScript.kt: SCRIPTS list not found (the build check's pattern went stale)")
+            val declared = Regex("\"([^\"]+)\"").findAll(block).map { it.groupValues[1] }.toSet()
+            val expected = declared + "host_installd_a16.txt"
+            if (scriptSums.keys != expected) {
+                throw GradleException(
+                    "scripts list mismatch (Step 1 integrity check would fail):\n" +
+                        "  packed but not in RootScript.SCRIPTS: ${scriptSums.keys - expected}\n" +
+                        "  in RootScript.SCRIPTS but not packed: ${expected - scriptSums.keys}"
+                )
+            }
+        }
         // A new file in switcher/assets is shipped or excluded on purpose, never silently.
         val switcher = File(scripts.get().getValue("oneos_switch.sh")).parentFile
         val unknown = switcher.listFiles()!!.filter { it.isFile }.map { it.name }.toSet() - scripts.get().keys - notShipped.get()
@@ -520,6 +542,8 @@ val oneosFiles = tasks.register<OneOsFilesTask>("oneosFiles") {
     packSets.set(packSetsInApk)
     remoteIds.set(setRemoteIds)
     packages.set(packagesDir)
+    rootScriptList.set(rootProject.file("core/root/src/main/kotlin/com/fahadali/oneos/core/root/RootScript.kt"))
+    sources.from(rootScriptList)
     outputDir.set(layout.buildDirectory.dir("generated/oneos/assets"))
 }
 
