@@ -2027,18 +2027,16 @@ ro.miui.backdrop_sampling_enabled=true"
             echo "guest_props: $key=0 for the session (suppress ARM gralloc Mapper error 7 on MT8781)"
         fi
     ;; esac
-    # GTA9/gta9wifi (MT8781, Samsung sec-vibrator-aidl): the HAL returns resonantFrequencyHz=NaN
-    # so AOSP VibratorManagerService marks the vibrator as not supporting compose/performEffect.
-    # Keyboard haptics (CLOCK_TICK via performEffect) silently fail as a result.
-    # Set persist.sys.vibrator_intensity to tell Samsung's HAL to use a valid intensity level,
-    # and set debug.vibrator.off=false so the framework does not suppress effects.
-    # Also set ro.vendor.vibrator.hal.supported_effects=-1 to declare all effects supported,
-    # bypassing the frequency-profile validation that blocks performEffect on this HAL.
+    # GTA9/gta9wifi (MT8781, Samsung sec-vibrator-aidl): One UI leaves
+    # ro.vendor.vibrator.hal.supported_effects empty and its HAL reports capabilities=[] on this
+    # tablet (11:34), so the -1 this used to write was invented here and never matched a working
+    # One UI. Samsung's HAL parses that property itself; an impossible mask is not a way to
+    # declare effects. Only the intensity level and the debug switch are set, as One UI's own
+    # settings do (persist.sys.vibrator_intensity is 2 there once the user picks the top step).
     case "${ONEOS_PROFILE:-}" in gta9|gta9wifi)
         for kv in \
             "persist.sys.vibrator_intensity=2" \
-            "debug.vibrator.off=false" \
-            "ro.vendor.vibrator.hal.supported_effects=-1"; do
+            "debug.vibrator.off=false"; do
             k="${kv%%=*}"; v="${kv#*=}"
             if grep -qxF "$k" "$HOST"; then
                 hv=$(getprop "$k")

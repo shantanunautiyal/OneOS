@@ -1007,6 +1007,10 @@ if [ $SAMCAM_IMAGE = 1 ] && [ -d "$SAMCAM_SRC" ] && [ ! -L "$SAMCAM_SRC" ] &&
                 echo "Samsung Camera: no SamsungCamera.apk in this tablet's One UI; keeping the set's camera"
             else
                 hst="hostcam:$(stat -c %s:%Y "$GTA9_HCAM")"
+                # Written whatever the APK's age: samcam_files reads it to bind the camera's
+                # libraries beside the APK (lib/arm64), and that must happen on every session,
+                # not only the one that copied a new APK.
+                : > "$SAMCAM_SRC/.hostcam"
                 if [ "$(cat "$SAMCAM_SRC/.from_hostcam" 2>/dev/null)" != "$hst" ]; then
                     [ -f "$SAMCAM_SRC/libs.txt" ] && [ ! -f "$SAMCAM_SRC/libs_tar.txt" ] &&
                         cp "$SAMCAM_SRC/libs.txt" "$SAMCAM_SRC/libs_tar.txt"
@@ -1035,7 +1039,6 @@ if [ $SAMCAM_IMAGE = 1 ] && [ -d "$SAMCAM_SRC" ] && [ ! -L "$SAMCAM_SRC" ] &&
                           [ -f "$SAMCAM_SRC/libs_tar.txt" ] && awk '$2 == "apex" { print }' "$SAMCAM_SRC/libs_tar.txt"
                         } | sort -u > "$SAMCAM_SRC/libs.txt"
                         echo "$hst" > "$SAMCAM_SRC/.from_hostcam"
-                        : > "$SAMCAM_SRC/.hostcam"
                         $BB chcon u:object_r:system_file:s0 "$SAMCAM_SRC/SamsungCamera.apk" 2>/dev/null || true
                         echo "Samsung Camera: this tablet's own camera ($GTA9_HCAM) and its own $(grep -cv ' apex$' "$SAMCAM_SRC/libs.txt") native libraries from /system/lib64, in place of the set's S26 Ultra camera"
                     else
@@ -1212,7 +1215,58 @@ samcam_files() {
             [ "$from" = apex ] && continue
             [ -f "/system/lib64/$lib" ] && echo "sysext priv-app/SamsungCamera/lib/arm64/$lib /system/lib64/$lib"
         done < "$SAMCAM_SRC/libs.txt"
-        [ -f /system/lib64/libmmkv.so ] && echo "sysext priv-app/SamsungCamera/lib/arm64/libmmkv.so /system/lib64/libmmkv.so"
+        # gta9/gta9wifi: the plain libraries this tablet's camera loads by name
+        # (System.loadLibrary, read from its classes*.dex). The globs above only name
+        # camera-branded libraries, so libmmkv.so -- which MMKV.initialize asks for first --
+        # was never staged: "dlopen failed: library \"libmmkv.so\" not found" (12-11 11:11)
+        # although the tablet keeps it in /system/lib64, because the guest's own
+        # /system/lib64 does not have it. Each one is bound into the guest's /system/lib64
+        # and beside the APK, from the tablet's copy; names this image has of its own are
+        # left alone, so the guest's libraries stay authoritative.
+        while read -r b; do
+            [ -n "$b" ] || continue
+            lib="lib$b.so"
+            [ -f "/system/lib64/$lib" ] || continue
+            [ -s "$ROOTFS/system/lib64/$lib" ] && continue
+            echo "sys lib64/$lib /system/lib64/$lib"
+            echo "sysext priv-app/SamsungCamera/lib/arm64/$lib /system/lib64/$lib"
+        done <<'GTA9CAMLIBS'
+ArcFilter
+ArcFilterCapture
+ArcFilterPreview
+ArcPortraitFilterCaptureJNI
+ArcPortraitFilterPreviewJNI
+ArcSoftSpotlight
+ArcStickerEngine
+AudioSolution
+CAF
+HQFilter
+HQGesture
+HQShot
+InteractivePanoramaUtil
+SEF.quram
+SoundAlive_VSP_ver316a_ARMCpp
+_SoundAlive_SRC192_ver205a
+arcsoft_beauty_performance
+audiosolution_jni
+caf
+jniBstAiDoc
+jniBstBeauty
+jniBstBeautyBokehSEF
+jniBstSticker
+jni_cpuutil_custom
+jni_hperf_controller_custom
+jni_imageutil_custom
+jni_mfnr_arcsoft
+jni_mp_imageutil
+jni_palmselfie
+jni_snapcamtinyplanet
+jni_trackingfocus
+loadfilter
+mmkv
+mpbase
+snaace
+GTA9CAMLIBS
     fi
     for j in semextendedformat.jar secimaging.jar oneos-camera-compat.jar; do
         echo "sysext framework/$j $SAMCAM_SRC/$j"

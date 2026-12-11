@@ -4591,6 +4591,27 @@ case "${ONEOS_PROFILE:-}" in
             echo simple_ondemand > /sys/class/devfreq/13000000.mali/governor 2>/dev/null || true
         fi
         echo "[Pivoted Root] GTA9 perf: CPU ceiling -> vendor max (governor unchanged); Mali ceiling 1100 MHz; GED boost floor cleared; zram-aware swappiness 100, swap readahead 0, eMMC readahead 512 KB"
+        # 0.5.71: record what this tablet's Samsung vibrator HAL answers to the AOSP framework.
+        # One UI's own framework builds its vibrator from id 0 whatever the HAL reports, while
+        # AOSP's VibratorManagerService asks the manager for its ids and, when it gets none,
+        # registers no vibrator at all: dumpsys vibrator_manager then ends after its settings
+        # block with no VibratorInfo, and every tick is dropped (12-11 11:31). The one number
+        # here says whether the guest asked before the HAL was up or the HAL answers empty.
+        (
+            _v=0
+            while [ $_v -lt 90 ]; do
+                sleep 2
+                [ "$(getprop sys.boot_completed)" = 1 ] && break
+                _v=$((_v + 1))
+            done
+            {
+                echo "--- $(date +%T) vibrator: manager ids / framework devices"
+                service call android.hardware.vibrator.IVibratorManager/default 1 2>&1 | tail -n 1
+                service call android.hardware.vibrator.IVibratorManager/default 2 i32 0 2>&1 | tail -n 1
+                echo "VibratorInfo entries: $(dumpsys vibrator_manager 2>/dev/null | grep -c 'VibratorInfo:')"
+                logcat -d 2>/dev/null | grep -iE "VibratorManagerService|VibratorController" | tail -n 6
+            } >> /data/takeover.log 2>&1
+        ) &
         # 0.5.70: audio stutter and bursts on this 4 GB tablet come from the audio threads losing
         # the CPU to the guest's own load (12-11 11:05, load 56 with Play Store and GMS restoring).
         # Give audioserver and both vendor audio HALs the top nice level so their mixer threads are
