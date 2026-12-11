@@ -1035,6 +1035,7 @@ if [ $SAMCAM_IMAGE = 1 ] && [ -d "$SAMCAM_SRC" ] && [ ! -L "$SAMCAM_SRC" ] &&
                           [ -f "$SAMCAM_SRC/libs_tar.txt" ] && awk '$2 == "apex" { print }' "$SAMCAM_SRC/libs_tar.txt"
                         } | sort -u > "$SAMCAM_SRC/libs.txt"
                         echo "$hst" > "$SAMCAM_SRC/.from_hostcam"
+                        : > "$SAMCAM_SRC/.hostcam"
                         $BB chcon u:object_r:system_file:s0 "$SAMCAM_SRC/SamsungCamera.apk" 2>/dev/null || true
                         echo "Samsung Camera: this tablet's own camera ($GTA9_HCAM) and its own $(grep -cv ' apex$' "$SAMCAM_SRC/libs.txt") native libraries from /system/lib64, in place of the set's S26 Ultra camera"
                     else
@@ -1199,6 +1200,19 @@ samcam_files() {
     fi
     if [ -f "$SAMCAM_SRC/oneos-samcam-gallery-perms.xml" ]; then
         echo "sysext etc/default-permissions/oneos-samcam-gallery-perms.xml $SAMCAM_SRC/oneos-samcam-gallery-perms.xml"
+    fi
+    # gta9/gta9wifi: the tablet's own camera also wants its libraries beside the APK, in
+    # lib/arm64, which the classloader searches before /system/lib64. 12-11 11:11: the app
+    # died in MMKV.initialize with "dlopen failed: library "libmmkv.so" not found" although
+    # /system/lib64/libmmkv.so was there, so the libraries it loads are bound next to it as
+    # well (from the host, not copied). Its /system/lib64 copies stay, for the JNI loads
+    # that go through the default namespace.
+    if [ -f "$SAMCAM_SRC/.hostcam" ]; then
+        while read -r lib from; do
+            [ "$from" = apex ] && continue
+            [ -f "/system/lib64/$lib" ] && echo "sysext priv-app/SamsungCamera/lib/arm64/$lib /system/lib64/$lib"
+        done < "$SAMCAM_SRC/libs.txt"
+        [ -f /system/lib64/libmmkv.so ] && echo "sysext priv-app/SamsungCamera/lib/arm64/libmmkv.so /system/lib64/libmmkv.so"
     fi
     for j in semextendedformat.jar secimaging.jar oneos-camera-compat.jar; do
         echo "sysext framework/$j $SAMCAM_SRC/$j"

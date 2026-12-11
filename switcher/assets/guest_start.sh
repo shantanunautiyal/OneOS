@@ -2228,6 +2228,28 @@ case "$bt_soc" in
     *mt[0-9]*|*MT[0-9]*|*[Mm]edia[Tt]ek*) bt_mtk=1 ;;
     *) bt_mtk= ;;
 esac
+# gta9/gta9wifi (MTK MT8781, 0.5.70): start the vendor audio HAL before any headset can
+# connect. MTK's Bluetooth audio provider factory lives inside vendor.audio-hal-aidl, and the
+# guest's init refuses the framework's lazy start for it (11:12:56, libc: Unable to set
+# property "ctl.interface_start" to "...IBluetoothAudioProviderFactory/default":
+# PROP_ERROR_HANDLE_CONTROL_MESSAGE), so the first A2DP connect found no provider:
+# "AHAL_BluetoothAudioPort: ... A2DP_SOFTWARE_ENCODING_DATAPATH is not ready",
+# "AHAL_ModuleBluetooth: createProxy failed", APM error -38, and the sound stayed on the
+# speaker (12-11 11:12:12, headset connected, active_a2dp_devices empty). Started here, the
+# provider is up before the stack asks for it, which is the order One UI has.
+if [ "$bt_mtk" = 1 ] && case "${ONEOS_PROFILE:-}" in gta9|gta9wifi) true ;; *) false ;; esac; then
+    if ! service check android.hardware.bluetooth.audio.IBluetoothAudioProviderFactory/default 2>/dev/null | grep -q ": found"; then
+        setprop ctl.start vendor.audio-hal-aidl
+        _bts=0
+        while [ $_bts -lt 20 ]; do
+            service check android.hardware.bluetooth.audio.IBluetoothAudioProviderFactory/default 2>/dev/null | grep -q ": found" && break
+            sleep 1; _bts=$((_bts + 1))
+        done
+        echo "[Pivoted Root] MTK BT audio provider: vendor.audio-hal-aidl started, factory found after ${_bts}s"
+    fi
+    _btp=$(dumpsys --pid android.hardware.bluetooth.audio.IBluetoothAudioProviderFactory/default 2>/dev/null | head -n 1 | tr -dc 0-9)
+    [ -n "$_btp" ] && echo "[Pivoted Root] MTK BT audio provider: factory pid $_btp (A2DP sessions can start at the connect)"
+fi
 if [ "$bt_mtk" = 1 ] && [ "${ONEOS_GUEST_BT_RECOVER:-1}" = 1 ]; then
     cat > /data/oneos_bt_recover.sh <<'BTRECOVEREOF'
 #!/system/bin/sh
@@ -2237,15 +2259,23 @@ echo "=== $(date '+%F %T') MediaTek A2DP first-session recovery" >> "$LOG"
 i=0
 while [ $i -lt 300 ]; do
     sleep 1
-    bad=$(logcat -d -v epoch -T "$start.000" -s 'AHAL_BluetoothAudioPort:*' '*:S' 2>/dev/null |
-        grep -F 'session_type=A2DP_SOFTWARE_ENCODING_DATAPATH' |
-        grep -F 'state=DISABLED failure' | tail -n 1)
-    if [ -n "$bad" ] && dumpsys bluetooth_manager 2>/dev/null | grep -q '<- ACTIVE'; then
-        echo "$(date +%T) active A2DP session disabled by the probe output" >> "$LOG"
+    bad=$(logcat -d -v epoch -T "$start.000" -s 'AHAL_BluetoothAudioPort:*' 'AHAL_ModuleBluetooth:*' 'APM_AudioPolicyManager:*' '*:S' 2>/dev/null |
+        grep -E 'A2DP_(SOFTWARE|HARDWARE_OFFLOAD)_ENCODING_DATAPATH.*(DISABLED failure|is not ready)|createProxy failed|populateConnectedDevicePort|Error -38.*AUDIO_DEVICE_OUT_BLUETOOTH_A2DP|APM failed to make available A2DP device' | tail -n 1)
+    if [ -n "$bad" ] && dumpsys bluetooth_manager 2>/dev/null | grep -qE '<- ACTIVE|A2dpStateMachine.*(Connected|Active)'; then
+        echo "$(date +%T) A2DP port could not be registered: ${bad#* }" >> "$LOG"
         attempt=1
         while [ $attempt -le 2 ]; do
             attempt_start=$(date +%s)
-            echo "$(date +%T) Bluetooth recovery attempt $attempt/2" >> "$LOG"
+            echo "$(date +%T) Bluetooth recovery attempt $attempt/2 (restarting the audio HAL first: its BT provider factory is what the stack needs)" >> "$LOG"
+            setprop ctl.restart vendor.audio-hal-aidl 2>/dev/null || true
+            setprop ctl.restart vendor.secaudiohal-aidl 2>/dev/null || true
+            n=0
+            while [ $n -lt 15 ]; do
+                sleep 1
+                service check android.hardware.bluetooth.audio.IBluetoothAudioProviderFactory/default 2>/dev/null | grep -q ": found" && break
+                n=$((n + 1))
+            done
+            echo "$(date +%T) BT audio provider back after ${n}s" >> "$LOG"
             cmd bluetooth_manager disable >> "$LOG" 2>&1
             # The stack boots slowly on some ROMs (HyperOS's wait-for-state timed
             # out before it reached OFF or ON, and the earbuds' auto-reconnect
@@ -2273,9 +2303,10 @@ while [ $i -lt 300 ]; do
             waited=0
             while [ $waited -lt 25 ]; do
                 sleep 1
-                if logcat -d -v epoch -T "$attempt_start.000" -s 'AHAL_BluetoothAudioPort:*' '*:S' 2>/dev/null |
-                   grep -F 'session_type=A2DP_SOFTWARE_ENCODING_DATAPATH' | grep -q 'state=STARTED'; then
-                    echo "$(date +%T) replacement A2DP session STARTED on attempt $attempt (stack reached: OFF=$((1 - btoff)) ON=$((1 - bton)))" >> "$LOG"
+                if dumpsys bluetooth_manager 2>/dev/null | grep -qE 'active_a2dp_devices: \[[^]]' ||
+                   logcat -d -v epoch -T "$attempt_start.000" -s 'AHAL_BluetoothAudioPort:*' '*:S' 2>/dev/null |
+                   grep -E 'A2DP_(SOFTWARE|HARDWARE_OFFLOAD)_ENCODING_DATAPATH' | grep -q 'state=STARTED'; then
+                    echo "$(date +%T) replacement A2DP device is active on attempt $attempt (stack reached: OFF=$((1 - btoff)) ON=$((1 - bton)))" >> "$LOG"
                     exit 0
                 fi
                 waited=$((waited + 1))
@@ -4553,7 +4584,22 @@ case "${ONEOS_PROFILE:-}" in
         # is already open. Write 0 to remove the floor lock; simple_ondemand then
         # scales freely from idle up to 1100 MHz based on actual GPU load.
         echo 0 > /sys/kernel/ged/hal/custom_boost_gpu_freq 2>/dev/null || true
+        # 0.5.70: the governor is "dummy" on this tablet (GED controls the clock), not
+        # simple_ondemand as this block assumed, so the GPU sat at its 390 MHz floor.
+        # Ask for simple_ondemand when the driver offers it; GED keeps working on top.
+        if grep -qw simple_ondemand /sys/class/devfreq/13000000.mali/available_governors 2>/dev/null; then
+            echo simple_ondemand > /sys/class/devfreq/13000000.mali/governor 2>/dev/null || true
+        fi
         echo "[Pivoted Root] GTA9 perf: CPU ceiling -> vendor max (governor unchanged); Mali ceiling 1100 MHz; GED boost floor cleared; zram-aware swappiness 100, swap readahead 0, eMMC readahead 512 KB"
+        # 0.5.70: audio stutter and bursts on this 4 GB tablet come from the audio threads losing
+        # the CPU to the guest's own load (12-11 11:05, load 56 with Play Store and GMS restoring).
+        # Give audioserver and both vendor audio HALs the top nice level so their mixer threads are
+        # not preempted by background work; nothing is pinned, this only changes their priority.
+        for _ap in audioserver vendor.audio-hal-aidl vendor.secaudiohal-aidl; do
+            for _apid in $(pidof "$_ap" 2>/dev/null); do
+                renice -n -20 -p "$_apid" >/dev/null 2>&1 || true
+            done
+        done
         # GTA9 maximum-performance mode: vendor-maximum only, no overclocking.
         # Samsung's vendor.samsung.hardware.hyper-service continuously resets
         # custom_boost_gpu_freq=37 (390 MHz floor lock). Run a persistent loop
@@ -4571,6 +4617,17 @@ case "${ONEOS_PROFILE:-}" in
             while [ $_i -lt 60 ]; do
                 if [ "$(getprop sys.boot_completed)" = 1 ] && service check window 2>/dev/null | grep -q ": found"; then
                     wm density 240 2>/dev/null && echo "[Pivoted Root] ${ONEOS_PROFILE} density set to 240 dpi" >> /data/takeover.log 2>&1
+                    # 0.5.70: touch and keyboard haptics. The tablet's SecVibrator HAL drives the
+                    # motor (11:07:17, /leds/vibrator state=1 duration=20 activate=1, then off), but
+                    # the guest's framework flags are the ones One UI sets and it does not:
+                    # haptic feedback on, intensity at its highest step, vibration on touch.
+                    for _k in haptic_feedback_enabled; do
+                        timeout 5 settings put system "$_k" 1 2>/dev/null
+                        timeout 5 settings put secure "$_k" 1 2>/dev/null
+                    done
+                    timeout 5 settings put system vibration_intensity 2 2>/dev/null
+                    timeout 5 settings put system vibrate_on_touch 1 2>/dev/null
+                    echo "[Pivoted Root] ${ONEOS_PROFILE} touch haptics enabled (haptic_feedback_enabled=1, vibration_intensity=2, vibrate_on_touch=1)" >> /data/takeover.log 2>&1
                     break
                 fi
                 sleep 2; _i=$((_i + 1))
