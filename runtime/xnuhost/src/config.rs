@@ -667,6 +667,7 @@ const GIVEN_KEYS: &[&str] = &[
     "motion-coalesce",
     "sensors-light",
     "product-id",
+    "ipad-mode",
     "memory-class",
     "brightness-hold-off",
     "clocks-top",
@@ -938,6 +939,10 @@ pub struct Config {
     /// ([`IOS27_PRODUCT_ID`]; MobileGestalt's MGIsDeviceOfType, CoreMotion's platform and with it the motion sensors);
     /// off: none, the tree before 2026-12-06 (every MGIsDeviceOfType false: "No accelerometer"). iOS 16.5 keeps its own
     pub product_id: bool,
+    /// ipad-mode=0|1 (0): iOS 16.5 (20F66) gets the iPad14,1's (J310AP) /product product-id instead of the iPhone X's
+    /// ([`IOS16_IPAD_PRODUCT_ID`]), so MobileGestalt reports an iPad and SpringBoard builds the pad UI (pair with an
+    /// iPad-sized frame: width=/height= at scale 2, e.g. 1488x2266 for 744x1133pt). Off: the iPhone X's, as before.
+    pub ipad_mode: bool,
     /// memory-class=off|auto|0|1|2|3|4|6|8|9|12|15|16 (off): CoreUI /product device-perf-memory-class (xnuloader)
     pub memory_class: MemoryClass,
     /// brightness-hold-off=0|1 (0): hold non-zero brightness writes while iOS's display is off (brightness bridge)
@@ -1441,6 +1446,7 @@ impl Config {
             sensors_hz: 50,
             sensors_light: None,
             product_id: true,
+            ipad_mode: false,
             memory_class: MemoryClass::Off,
             brightness_hold_off: false,
             clocks_top_oneui: false,
@@ -1725,6 +1731,7 @@ impl Config {
                 fmt_ok(value == "auto" || value == "off")?;
                 self.product_id = value == "auto";
             }
+            "ipad-mode" => self.ipad_mode = flag(value)?,
             "memory-class" => self.memory_class = named(parse_memory_class(value))?,
             "brightness-hold-off" => self.brightness_hold_off = flag(value)?,
             "clocks-top" => self.clocks_top_oneui = named_bool(value, "hardware", "oneui")?,
@@ -2076,6 +2083,7 @@ impl Config {
         take!(self, image, "motion-coalesce", motion_coalesce);
         take!(self, image, "sensors-light", sensors_light);
         take!(self, image, "product-id", product_id);
+        take!(self, image, "ipad-mode", ipad_mode);
         take!(self, image, "memory-class", memory_class);
         take!(self, image, "brightness-hold-off", brightness_hold_off);
         take!(self, image, "clocks-top", clocks_top_oneui);
@@ -3761,7 +3769,16 @@ pub const IOS27_PRODUCT_ID: [u8; 20] = [
 
 /// The serial number an iOS 16.5 guest shows (Settings > General > About): OneiOS's own, made up, the same on every
 /// phone; never an Apple serial.
+/// iOS 16.5 (20F66) iPad product (ipad-mode=1): the iPad14,1's (iPad mini 6, board J310AP) /product product-id,
+/// from DeviceTree.j310ap.im4p of the iPad_Fall_2021_16.5_20F66 restore (LZFSE payload, /product node's product-id,
+/// next to product-name "iPad mini"): a 20F66 MobileGestalt table entry, so MGGetProductType returns iPad14,1 and
+/// SpringBoard builds the pad UI. Pair with the iPad's frame (1488x2266 @2 = 744x1133pt).
+pub const IOS16_IPAD_PRODUCT_ID: [u8; 20] = [
+    0x0c, 0x1b, 0xbe, 0x1e, 0xd1, 0xf9, 0x72, 0x19, 0x3d, 0xc4, 0x01, 0x44, 0xa9, 0x8b, 0x28, 0x30, 0x7a, 0xab, 0x0a, 0x29,
+];
+
 pub const IOS16_SERIAL: &str = "ONEIOS16A56";
+
 
 /// xh_panel_native: the panel's native mode among the modes of its connector: the largest, at its highest refresh
 /// rate. Not the current one: One UI's resolution setting may run the panel at 1080x2340.
@@ -3951,6 +3968,7 @@ impl Config {
             "sensors-hz" => self.sensors_hz.to_string(),
             "sensors-light" => self.sensors_light.map_or("auto".to_string(), |n| n.to_string()),
             "product-id" => (if self.product_id { "auto" } else { "off" }).to_string(),
+            "ipad-mode" => on(self.ipad_mode),
             "memory-class" => match self.memory_class {
                 MemoryClass::Off => "off".to_string(),
                 MemoryClass::Auto => "auto".to_string(),

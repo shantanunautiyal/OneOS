@@ -468,6 +468,14 @@ pub const SWITCHES: &[Switch] = &[
         )
     },
     text(
+        conf("ipad-mode", BOOL, "0", Some("1")),
+        "Sensors",
+        "iPad product (iOS 16.5)",
+        "1: a 20F66 image set gets the iPad14,1's (J310AP) /product product-id instead of the iPhone X's, so \
+         MobileGestalt reports an iPad and SpringBoard builds the pad UI. Pair with an iPad frame (width=/height= at \
+         scale 2, e.g. 1488x2266 for iPad14,1's 744x1133pt). 0: the iPhone X's product, as before.",
+    ),
+    text(
         conf("product-id", Kind::Choice(&["auto", "off"]), "auto", Some("off")),
         "Sensors",
         "iPhone product id",

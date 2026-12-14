@@ -987,11 +987,17 @@ impl Session {
         // platform, the motion sensors): without an identity tree it gets the iPhone18,2's (product-id=auto, 2026-12-06).
         let build = self.image_set.as_ref().map(|s| s.build.as_str());
         if build == Some("20F66") {
-            machine.product_id = Some(config::IOS16_PRODUCT_ID);
+            let product_id = if config.ipad_mode { config::IOS16_IPAD_PRODUCT_ID } else { config::IOS16_PRODUCT_ID };
+            machine.product_id = Some(product_id);
             machine.serial_number = Some(config.ios16_serial.clone());
             logi!(
-                "ios16: /product product-id {} (the iPhone X's, MobileGestalt's product), serial-number {}",
-                config::IOS16_PRODUCT_ID.iter().map(|b| format!("{b:02x}")).collect::<String>(),
+                "ios16: /product product-id {} ({}, MobileGestalt's product), serial-number {}",
+                product_id.iter().map(|b| format!("{b:02x}")).collect::<String>(),
+                if config.ipad_mode {
+                    "the iPad14,1's (J310AP, ipad-mode=1)"
+                } else {
+                    "the iPhone X's"
+                },
                 config.ios16_serial
             );
         } else if config.identity.is_empty() {
