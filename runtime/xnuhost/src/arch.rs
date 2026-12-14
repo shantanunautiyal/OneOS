@@ -102,6 +102,7 @@ mod seams {
         "HOSTCALL kernel_unmap, {kernel_unmap}",
         "HOSTCALL mmio_emulate, {mmio_emulate}",
         "HOSTCALL irq_take, {irq_take}",
+        "HOSTCALL gpu_viva, {gpu_viva}",
         // ---- signal entry: void xh_sig_entry(int, siginfo_t *, void *) -----------------------------------------
         // A vCPU thread takes signals on its own signal stack, a 1 MiB aligned block of the arena whose first word is
         // its struct xh_cpu *. The interrupted code may have been the kernel, with its own TPIDR_EL0 and x18: put the
@@ -232,5 +233,6 @@ mod seams {
         kernel_unmap = sym h::kernel_unmap,
         mmio_emulate = sym h::mmio_emulate,
         irq_take = sym h::irq_take,
+        gpu_viva = sym h::gpu_viva,
     );
 }

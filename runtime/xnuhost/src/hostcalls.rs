@@ -104,6 +104,11 @@ mod calls {
         session::guest_ready();
     }
 
+    pub(crate) unsafe extern "C" fn gpu_viva(_cpu: *mut XhCpu, selector: u32, args: *mut u8) -> u64 {
+        // The guest kernel's viva-gpu driver (Mali on the Tab A9): 23 selectors to the kbase engine.
+        crate::gpu3d_kbase::viva_dispatch(selector, args as *const u8)
+    }
+
     pub(crate) unsafe extern "C" fn set_upcalls(_cpu: *mut XhCpu, upcalls: *const XhUpcalls) -> i64 {
         // SAFETY: the kernel passes its upcalls or null.
         match unsafe { upcalls.as_ref() } {
@@ -376,6 +381,7 @@ mod calls {
             pub fn xh_hc_kernel_unmap(cpu: *mut XhCpu, va: u64, size: u64) -> i64;
             pub fn xh_hc_mmio_emulate(cpu: *mut XhCpu, frame: *mut XhFrame, phys: u64) -> i64;
             pub fn xh_hc_irq_take(cpu: *mut XhCpu) -> u32;
+            pub fn xh_hc_gpu_viva(cpu: *mut XhCpu, selector: u32, args: *mut u8) -> u64;
         }
     }
 
@@ -428,6 +434,7 @@ mod calls {
                     kernel_unmap: Some(xh_hc_kernel_unmap),
                     mmio_emulate: Some(xh_hc_mmio_emulate),
                     irq_take: Some(xh_hc_irq_take),
+                    gpu_viva: Some(xh_hc_gpu_viva),
                 })
             })
             .0,

@@ -390,6 +390,13 @@ pub struct XhVector {
     /// (XH_IPI_SPI_FIRST + n); another (a device's SPI) is returned with XH_INTID_UNTAKEN set and left pending, for
     /// the driver; XH_INTID_NONE when nothing is pending. End a taken one with irq_eoi. Call masked.
     pub irq_take: Option<unsafe extern "C" fn(*mut XhCpu) -> u32>,
+
+    /// Appended for the Tab A9 (gta9) Mali path (check vector->size): the guest kernel's viva-gpu driver
+    /// (ONEIOS_ACCEL_VIVA) submits Metal work through the 23 viva-gpu UAPI selectors (viva-gpu's
+    /// uapi/viva_gpu_uapi.h, modelled on DRM_PANFROST) to xnuhost's kbase engine (xnuhost::gpu3d_kbase) on
+    /// /dev/mali0. selector 0..=22, args up to 64 bytes of selector arguments; the return is selector-defined
+    /// (a BO handle, 0, or a negative errno as u64). Kernels without the field never call it.
+    pub gpu_viva: Option<unsafe extern "C" fn(*mut XhCpu, selector: u32, args: *mut u8) -> u64>,
 }
 
 /// APIA, APIB, APDA, APDB
