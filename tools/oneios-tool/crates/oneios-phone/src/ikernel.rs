@@ -1588,15 +1588,8 @@ pub fn bench(adb: &Adb, seconds: u64, hz: u32, save: Option<&Path>, unlock: bool
 
     let seconds = seconds.clamp(1, 30);
     let hz = hz.clamp(10, 240);
-    let probe = adb.root_ok(
-        "for n in /sys/class/input/event*; do \
-           if grep -q 'sec_touchscreen' \"$n/device/name\" 2>/dev/null; then \
-             echo \"/dev/input/${n##*/}\"; break; \
-           fi; \
-         done\n",
-        "finding touchscreen evdev node",
-    )?;
-    let dev = probe.trim();
+    let probe = adb.root_ok(crate::session::INJECT_PROBE, "finding touchscreen evdev node")?;
+    let dev = probe.split_whitespace().next().unwrap_or("");
     if !dev.starts_with("/dev/input/event") {
         bail!("touchscreen evdev node not found (got {dev:?})");
     }

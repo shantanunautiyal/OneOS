@@ -556,9 +556,16 @@ fn axis(p: f64, max: i32) -> Result<i32> {
     Ok((p / 100.0 * f64::from(max)).round() as i32)
 }
 
-/// Finds the touch screen's evdev node by its name (Samsung's `sec_touchscreen`) and prints `NODE MAX_X MAX_Y`.
+/// Finds the touch screen's evdev node and prints `NODE MAX_X MAX_Y`.
+///
+/// Two ways, in order: Samsung's `sec_touchscreen` by name (every Galaxy phone), then — for the hosts where the touch
+/// IC is the panel driver's and the name is not that one (the Tab A9's `gta9`) — the node whose absolute axes carry
+/// both multitouch position axes. `capabilities/abs` is a list of 64-bit words, most significant first, so with one
+/// word the axes below 64 are its last field; ABS_MT_POSITION_X (0x35, bit 53) and ABS_MT_POSITION_Y (0x36, bit 54)
+/// are bits 1 and 2 of nibble 13, i.e. 0x6 in the third hex digit from the left of a 16-digit word.
 pub(crate) const INJECT_PROBE: &str = "for n in /sys/class/input/event*; do [ \"$(cat $n/device/name 2>/dev/null)\" = sec_touchscreen ] && D=/dev/input/${n##*/}; done\n\
-[ -n \"$D\" ] || { echo 'no sec_touchscreen input device' >&2; exit 2; }\n\
+if [ -z \"$D\" ]; then for n in /sys/class/input/event*; do w=$(cat $n/device/capabilities/abs 2>/dev/null); w=${w##* }; [ ${#w} -eq 16 ] || continue; case $(printf %s \"$w\" | cut -c3) in 6|7|e|f) D=/dev/input/${n##*/}; break;; esac; done; fi\n\
+[ -n \"$D\" ] || { echo 'no touchscreen evdev node: no sec_touchscreen, and none with ABS_MT_POSITION_X/_Y' >&2; exit 2; }\n\
 P=$(getevent -pl $D)\n\
 mx() { echo \"$P\" | awk -v a=$1 '$0 ~ a { for (i = 1; i <= NF; i++) if ($i == \"max\") print $(i + 1) }' | tr -d ,; }\n\
 echo $D $(mx ABS_MT_POSITION_X) $(mx ABS_MT_POSITION_Y)\n";

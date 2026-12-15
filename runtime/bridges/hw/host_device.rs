@@ -676,6 +676,55 @@ static TABLE: [HostDevice; 21] = [
         env: NONE,
         takeover: false,
     },
+    // Galaxy Tab A9 (SM-X115, gta9, MediaTek MT8781V/CA / Mali-G57 MC2). Booted 2026-12-14/15: the guest reached the
+    // lockscreen (Apple logo, SpringBoard frames scanned out, iOS's HID path live). The panel is a single mode,
+    // 800x1340@60 (mode id 0).
+    //
+    // The canvas is the iPhone X's own geometry, 750x1624 at scale 2 (375x812 pt), not the panel's aspect. A canvas
+    // that is not the identity's geometry is a layout bug, not a bigger screen: iOS takes UIScreen.bounds from the
+    // identity (MobileGestalt's iPhone X, 375x812 pt) while the framebuffer is the canvas, so the status bar, the
+    // keyboard and the wallpaper are laid out for 375x812 over a wider/taller frame. That is what an earlier
+    // 1146x1920 canvas (573x960 pt) showed: a header narrower than the viewport, a keyboard placed for another
+    // screen size and the numeric layout wedging. 750x1624 is also 1.2 Mpx instead of 2.2 Mpx of CPU compositing
+    // (there is no 3D accelerator yet), so it is the half of the lag that a canvas can take away.
+    // iPad UI on this tablet: `ipad-mode=1` (iPad14,1's product-id) with `width=1488 height=2266 scale=2`
+    // (744x1133 pt), the iPad mini's geometry; it needs our built runtime (the app's stock 0.1.88 ignores the key).
+    // The helper letterboxes either canvas onto 800x1340 and logs the rect (`the frame at 90,0 619x1340` for 750).
+    // astc=0 [F]: no 3D accelerator is published on this host yet (`oneios-gpu: the host offers no 3D (features
+    // 0x100000000): display only`), so the guest must not be told it can sample ASTC.
+    // brightness-hold-off=1 [F]: iOS's auto-lock (about 60 s) turns its display off and backboardd stops posting; the
+    // panel then sat at floor brightness and the touch IC slept. The hold keeps a locked panel dark instead of grey.
+    // hw-backend-haptics=treble [F]: the device has no `sec_vibrator_inputff`, the Treble IVibrator HAL does.
+    // ram-session-reserve=640M [F]: with 512M the host ran at MemAvailable 524 MiB, 6.2 MB/s of swap-in and
+    // oom_score_adj 500 while task trimming fired; 640M keeps the host above its floor. The device has 3636 MiB.
+    // gpu=auto, not 2d: the Mali path is a guest-side accelerator (VivaGPUAccelerator over xnuhost's gpu_viva
+    // hostcall, docs/viva-metal.md), so the host's virtio renderer choice stays open for the day one exists.
+    HostDevice {
+        name: "galaxy-tab-a9",
+        label: "Galaxy Tab A9 (SM-X115, MT8781)",
+        models: &["SM-X115"],
+        devices: &["gta9", "gta9wifi", "gta9wifiub"],
+        socs: &["MT8781", "MT8781V/CA"],
+        platforms: &["mt8781", "gta9"],
+        config: &[
+            "panel-fallback=800x1340@60",
+            "width=750",
+            "height=1624",
+            "scale=2",
+            "hz=60",
+            "gpu=auto",
+            "session-mode=hosted",
+            "return-graceful-ms=4000",
+            "astc=0",
+            "brightness-hold-off=1",
+            "sensors-hz=25",
+            "ram-session-reserve=640M",
+            "hw-backend-haptics=treble",
+            "hw-backend-fallback=1",
+        ],
+        env: NONE,
+        takeover: false,
+    },
     // Galaxy S23+ (SM-S916*, dm2q, SM8550 / Adreno 740). Experimental profile-only entry (not phone-booted);
     // shares SM8550/Adreno 740 Turnip/KGSL GPU support with galaxy-s23 while staying takeover: false until verified.
     HostDevice {
