@@ -86,7 +86,7 @@ const NONE: &[&str] = &[];
 //     here. Marks as in docs/s25.md: [F] read from the source named, [I] inferred, [U] unknown until a phone shows it.
 // Match strings: the model prefixes and codenames are the phone gates' (scripts/port/verify-host.sh, docs/a56-oneos-fork.md);
 // a SoC or platform match alone means "this SoC's entry" (the S24 and S24+ on SM8650 get the S24 Ultra's: pen=auto finds no pen there).
-static TABLE: [HostDevice; 21] = [
+static TABLE: [HostDevice; 22] = [
     // The home device. [F] SM-S928*, e3q, SM8650 (verify-host.sh, the OneOS fork's gate); platform pineapple [F] (the
     // stock device tree, qcom/pineapple-v2.dts, docs/hardware.md). Defaults: pen=auto, encoder=auto (below).
     // The model prefix takes every S24 Ultra model number (docs/hardware.md 7h, "The S24 Ultra's models"; the record
@@ -678,18 +678,21 @@ static TABLE: [HostDevice; 21] = [
     },
     // Galaxy Tab A9 (SM-X115, gta9, MediaTek MT8781V/CA / Mali-G57 MC2). Booted 2026-12-14/15: the guest reached the
     // lockscreen (Apple logo, SpringBoard frames scanned out, iOS's HID path live). The panel is a single mode,
-    // 800x1340@60 (mode id 0).
+    // 800x1340@60 (mode id 0), 1.07 Mpx; there is no 3D accelerator yet, so every frame is composited on the CPU.
     //
-    // The canvas is the iPhone X's own geometry, 750x1624 at scale 2 (375x812 pt), not the panel's aspect. A canvas
-    // that is not the identity's geometry is a layout bug, not a bigger screen: iOS takes UIScreen.bounds from the
-    // identity (MobileGestalt's iPhone X, 375x812 pt) while the framebuffer is the canvas, so the status bar, the
-    // keyboard and the wallpaper are laid out for 375x812 over a wider/taller frame. That is what an earlier
-    // 1146x1920 canvas (573x960 pt) showed: a header narrower than the viewport, a keyboard placed for another
-    // screen size and the numeric layout wedging. 750x1624 is also 1.2 Mpx instead of 2.2 Mpx of CPU compositing
-    // (there is no 3D accelerator yet), so it is the half of the lag that a canvas can take away.
-    // iPad UI on this tablet: `ipad-mode=1` (iPad14,1's product-id) with `width=1488 height=2266 scale=2`
-    // (744x1133 pt), the iPad mini's geometry; it needs our built runtime (the app's stock 0.1.88 ignores the key).
-    // The helper letterboxes either canvas onto 800x1340 and logs the rect (`the frame at 90,0 619x1340` for 750).
+    // ipad-mode=1: this is a tablet, and the iPad UI is the one whose geometry fits it exactly. The iPad14,1's frame
+    // is 1488x2266 at 2x = 744x1133 pt, its product-id is a real 20F66 MobileGestalt entry, and iPads are @2x
+    // devices: the canvas, the artwork traits (idiom pad, subtype 2266, scale 2) and the product all name the same
+    // device, which is what a keyboard, a status bar and a Lock Screen need (config.rs ipad-mode= fills the frame in
+    // when the row does not).
+    //
+    // The alternative is the iPhone X identity: ipad-mode=0 with width=750 height=1624 scale=2 (375x812 pt, the
+    // iPhone X's geometry) and artwork-subtype=2436, its artwork set. A canvas that is not the product's geometry is
+    // the bug that showed here before: 1146x1920 (573x960 pt) over an iPhone X identity gave a header narrower than
+    // the viewport, a keyboard placed for another screen size and the numeric layout wedging. ipad-mode=1 needs our
+    // built runtime (the app's stock 0.1.88 logs "ignoring unknown key ipad-mode").
+    //
+    // The helper letterboxes the canvas onto the panel and logs the rect (`the frame at 128,0 744x1133` for 1488).
     // astc=0 [F]: no 3D accelerator is published on this host yet (`oneios-gpu: the host offers no 3D (features
     // 0x100000000): display only`), so the guest must not be told it can sample ASTC.
     // brightness-hold-off=1 [F]: iOS's auto-lock (about 60 s) turns its display off and backboardd stops posting; the
@@ -698,7 +701,7 @@ static TABLE: [HostDevice; 21] = [
     // ram-session-reserve=640M [F]: with 512M the host ran at MemAvailable 524 MiB, 6.2 MB/s of swap-in and
     // oom_score_adj 500 while task trimming fired; 640M keeps the host above its floor. The device has 3636 MiB.
     // gpu=auto, not 2d: the Mali path is a guest-side accelerator (VivaGPUAccelerator over xnuhost's gpu_viva
-    // hostcall, docs/viva-metal.md), so the host's virtio renderer choice stays open for the day one exists.
+    // hostcall, docs/viva-metal.md), so the host's renderer choice stays open for the day one exists.
     HostDevice {
         name: "galaxy-tab-a9",
         label: "Galaxy Tab A9 (SM-X115, MT8781)",
@@ -708,9 +711,7 @@ static TABLE: [HostDevice; 21] = [
         platforms: &["mt8781", "gta9"],
         config: &[
             "panel-fallback=800x1340@60",
-            "width=750",
-            "height=1624",
-            "scale=2",
+            "ipad-mode=1",
             "hz=60",
             "gpu=auto",
             "session-mode=hosted",

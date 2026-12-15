@@ -989,15 +989,23 @@ impl Session {
         if build == Some("20F66") {
             let product_id = if config.ipad_mode { config::IOS16_IPAD_PRODUCT_ID } else { config::IOS16_PRODUCT_ID };
             machine.product_id = Some(product_id);
+            // The artwork traits go with the product: a pad product needs the pad idiom and the iPad's subtype (the
+            // frame's long side), or CoreUI picks phone artwork and phone metrics for the pad UI (config.rs ipad-mode=).
+            if config.ipad_mode {
+                machine.product_idiom = "pad";
+                machine.product_name = "iPad mini";
+            }
             machine.serial_number = Some(config.ios16_serial.clone());
             logi!(
-                "ios16: /product product-id {} ({}, MobileGestalt's product), serial-number {}",
+                "ios16: /product product-id {} ({}, MobileGestalt's product, idiom {}), artwork-subtype {}, serial-number {}",
                 product_id.iter().map(|b| format!("{b:02x}")).collect::<String>(),
                 if config.ipad_mode {
                     "the iPad14,1's (J310AP, ipad-mode=1)"
                 } else {
                     "the iPhone X's"
                 },
+                if config.ipad_mode { "pad" } else { "phone" },
+                if config.ipad_mode { config::IOS16_IPAD_ARTWORK_SUBTYPE } else { config.artwork_subtype },
                 config.ios16_serial
             );
         } else if config.identity.is_empty() {

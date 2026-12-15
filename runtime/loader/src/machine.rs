@@ -222,6 +222,14 @@ pub struct Machine {
     /// /product artwork-device-subtype (0 = from the panel): 2340 on a 1080x2340 panel (at @3x that is the iPhone
     /// 12/13 mini's 360x780-point grid), else 2868 (the iPhone18,2's Pro Max set).
     pub artwork_subtype: u32,
+    /// /product artwork-device-idiom: "phone" or "pad" (0A0). The idiom is what CoreUI and UIKit choose an asset
+    /// catalog's images and layout metrics by (kMGArtworkDeviceIdiom): a pad product built with a phone idiom gets
+    /// the iPad's idiom from MobileGestalt but the phone's artwork set, and the keyboard, the status bar and the Lock
+    /// Screen lay out for a screen that is not the one drawn. xnuhost's ipad-mode= sets "pad".
+    pub product_idiom: &'static str,
+    /// /product product-name: the marketing name MobileGestalt answers and Settings > General > About shows. "OneiOS
+    /// guest" unless xnuhost names the product it gave in product-id (the iPad mini for ipad-mode=).
+    pub product_name: &'static str,
     /// The cameras iOS is told about (CAMERA_*; 0 = none), used only with an "oneios,camera" device: /arm-io/isp
     /// camera-rear and camera-front (MobileGestalt's rear-facing-camera, front-facing-camera and still-camera, which
     /// SpringBoard shows Camera.app by), an empty /product/camera (video-camera), and /product unique-model
@@ -345,6 +353,8 @@ impl Default for Machine {
             display_hz: 0,
             corner_radius: 0,
             artwork_subtype: 0,
+            product_idiom: "phone",
+            product_name: "OneiOS guest",
             cameras: 0,
             unique_model: None,
             product_id: None,
@@ -1085,13 +1095,13 @@ impl Machine {
                 audio.put("acoustic-id", &acoustic.value);
             }
         } else {
-            product.put_str("product-name", "OneiOS guest");
-            // The product (xnuhost: the iPhone X's for an iOS 16.5 image set, the iPhone18,2's for iOS 27): MobileGestalt
-            // finds it by product-id (MGIsDeviceOfType compares it) and reads the marketing name and the description from
-            // /product (product-name, product-description).
+            product.put_str("product-name", self.product_name);
+            // The product (xnuhost: the iPhone X's for an iOS 16.5 image set, the iPad14,1's with ipad-mode=, the
+            // iPhone18,2's for iOS 27): MobileGestalt finds it by product-id (MGIsDeviceOfType compares it) and reads
+            // the marketing name and the description from /product (product-name, product-description).
             if let Some(id) = &self.product_id {
                 product.put("product-id", id);
-                product.put_str("product-description", "OneiOS guest");
+                product.put_str("product-description", self.product_name);
             }
             // No identity tree (the phone's image set has none): the iPhone18,2 answers that CoreUI asks
             // MobileGestalt for (kMGArtworkDeviceIdiom, kMGArtworkDisplayGamut, kMGArtworkGraphicsFeatureSetClass, the
@@ -1102,7 +1112,7 @@ impl Machine {
             // 2026-11-22). The values are 24A446's V54 device tree's /product, with this host's choices: the gamut is
             // the display's (sRGB unless display_gamut says so: the helper tags the frames sRGB), and the GPU
             // fallbacks lose APPLE2 and MTL2,2 as with an identity unless astc (set_featuresets).
-            product.put_str("artwork-device-idiom", "phone");
+            product.put_str("artwork-device-idiom", self.product_idiom);
             // The subtype names the artwork and the layout metrics: the panel's own (2340 for a 1080x2340 panel, the
             // iPhone 12/13 mini's grid) unless the host says otherwise; 2868 (the iPhone18,2's Pro Max) for every
             // other panel, as before.

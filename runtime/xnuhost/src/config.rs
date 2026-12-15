@@ -940,8 +940,10 @@ pub struct Config {
     /// off: none, the tree before 2026-12-06 (every MGIsDeviceOfType false: "No accelerometer"). iOS 16.5 keeps its own
     pub product_id: bool,
     /// ipad-mode=0|1 (0): iOS 16.5 (20F66) gets the iPad14,1's (J310AP) /product product-id instead of the iPhone X's
-    /// ([`IOS16_IPAD_PRODUCT_ID`]), so MobileGestalt reports an iPad and SpringBoard builds the pad UI (pair with an
-    /// iPad-sized frame: width=/height= at scale 2, e.g. 1488x2266 for 744x1133pt). Off: the iPhone X's, as before.
+    /// ([`IOS16_IPAD_PRODUCT_ID`]) with /product artwork-device-idiom "pad", product-name "iPad mini" and (unless
+    /// width=/height= say otherwise) the iPad mini 6's own frame, 1488x2266 @2x = 744x1133 pt with artwork-subtype
+    /// 2266: MobileGestalt reports an iPad and SpringBoard builds the pad UI for the screen it draws on. Off: the
+    /// iPhone X's, as before.
     pub ipad_mode: bool,
     /// memory-class=off|auto|0|1|2|3|4|6|8|9|12|15|16 (off): CoreUI /product device-perf-memory-class (xnuloader)
     pub memory_class: MemoryClass,
@@ -2449,6 +2451,24 @@ impl Config {
                 DisplayResolution::Native => {}
             }
         }
+        // ipad-mode=: the frame that goes with the product. iOS takes the idiom from MobileGestalt's product type and
+        // the artwork traits from /product (artwork-device-idiom, artwork-device-subtype, artwork-scale-factor: the
+        // loader's product()), so the three travel together. A pad product with a phone's artwork set, or an iPad
+        // frame over a phone's product, is the layout mismatch that put the keyboard and the Lock Screen at another
+        // screen's size (the S25 Ultra's @2x frame against subtype 2868, docs/s25.md): the header narrower than the
+        // viewport, the keyboard outside it. Explicit width=/height=/scale=/artwork-subtype= still win: `given` is
+        // the command line and the separate user config, so the image set's phone defaults (750x1624, scale 3) and a
+        // host-device row's phone canvas are replaced, not honored. ipad-mode= alone is the whole frame.
+        if self.ipad_mode && !self.given("width") && !self.given("height") {
+            self.width = IOS16_IPAD_WIDTH;
+            self.height = IOS16_IPAD_HEIGHT;
+            if !self.given("scale") {
+                self.scale = 2;
+            }
+            if !self.given("artwork-subtype") {
+                self.artwork_subtype = IOS16_IPAD_ARTWORK_SUBTYPE;
+            }
+        }
         take!(self, image, "ios16-fixup", ios16_fixup);
         take!(self, image, "ios16-serial", ios16_serial);
         if !self.given("ios16-serial") && !image.given("ios16-serial") && device.given("ios16-serial") {
@@ -3776,6 +3796,17 @@ pub const IOS27_PRODUCT_ID: [u8; 20] = [
 pub const IOS16_IPAD_PRODUCT_ID: [u8; 20] = [
     0x0c, 0x1b, 0xbe, 0x1e, 0xd1, 0xf9, 0x72, 0x19, 0x3d, 0xc4, 0x01, 0x44, 0xa9, 0x8b, 0x28, 0x30, 0x7a, 0xab, 0x0a, 0x29,
 ];
+
+/// The frame an iPad14,1 draws: 1488x2266 pixels at 2x, 744x1133 points (the iPad mini 6's own panel size, the
+/// product [`IOS16_IPAD_PRODUCT_ID`] is). iPads are @2 devices, so unlike a 750x1624 @2x phone frame this is exactly
+/// the screen Apple's iPad artwork and metrics are made for. `ipad-mode=1` gives these unless width=/height= say
+/// otherwise, and its artwork traits go with them (the loader writes /product artwork-device-idiom "pad",
+/// artwork-device-subtype 2266, artwork-scale-factor 2).
+pub const IOS16_IPAD_WIDTH: u32 = 1488;
+pub const IOS16_IPAD_HEIGHT: u32 = 2266;
+/// /product artwork-device-subtype: the frame's long side in pixels, which is how the iPad mini 6's artwork set and
+/// layout metrics are keyed (as 2556 is the iPhone 15 Pro's, docs/s25.md).
+pub const IOS16_IPAD_ARTWORK_SUBTYPE: u32 = 2266;
 
 pub const IOS16_SERIAL: &str = "ONEIOS16A56";
 

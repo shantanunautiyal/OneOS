@@ -105,7 +105,7 @@ mod calls {
     }
 
     pub(crate) unsafe extern "C" fn gpu_viva(_cpu: *mut XhCpu, selector: u32, args: *mut u8) -> u64 {
-        // The guest kernel's viva-gpu driver (Mali on the Tab A9): 23 selectors to the kbase engine.
+        // The guest kernel's viva-gpu driver (Mali on the Tab A9): 26 selectors to the kbase engine.
         crate::gpu3d_kbase::viva_dispatch(selector, args as *const u8)
     }
 

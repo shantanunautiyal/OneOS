@@ -1061,6 +1061,13 @@ index 0000000..f04f95f
 +  // [info->kva_base, +kva_size). Present when size covers them.
 +  int64_t  (*kernel_map)(struct xh_cpu *, uint64_t va, uint64_t size, uint32_t prot, uint64_t phys);
 +  int64_t  (*kernel_unmap)(struct xh_cpu *, uint64_t va, uint64_t size);
++
++  // GPU: the guest's viva-gpu driver (VivaGPUAccelerator, ONEIOS_ACCEL_VIVA) submits Metal work
++  // through the 26 viva-gpu UAPI selectors (uapi/viva_gpu_uapi.h, modelled on DRM_PANFROST) to
++  // xnuhost's kbase engine (gpu3d_kbase) on /dev/mali0. selector 0..=22, args up to 64 bytes;
++  // the return is selector-defined (a BO handle, 0, or a negative errno as u64). Kernels without
++  // the field never call it.
++  uint64_t (*gpu_viva)(struct xh_cpu *, uint32_t selector, uint8_t *args);
 +};
 +#define XH_PAC_ALL 0xfu          // APIA, APIB, APDA, APDB
 +

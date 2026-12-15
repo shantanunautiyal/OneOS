@@ -2035,6 +2035,7 @@ fn host_device() {
                 "pen" => assert_eq!(c.pen, want.pen),
                 "encoder" => assert_eq!(c.encoder, want.encoder),
                 "session-mode" => assert_eq!(c.session_mode, want.session_mode),
+                "ipad-mode" => assert_eq!(c.ipad_mode, want.ipad_mode),
                 "display-ack" => assert_eq!(c.display_ack_send, want.display_ack_send),
                 "cpu-pin" => assert_eq!(c.cpu_pin, want.cpu_pin),
                 "brightness-hold-off" => assert_eq!(c.brightness_hold_off, want.brightness_hold_off),
@@ -2065,6 +2066,38 @@ fn host_device() {
     // The selftest leaves no gpu unset.
     let c = run(&["--selftest"]).unwrap();
     assert!(c.gpu == Gpu::Auto && c.host_line.is_empty());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+// ---- ipad-mode=: the iPad14,1's product, frame and artwork traits together ----------------------------------------------
+/// ipad-mode= is a bundle, not a product-id: the frame, the scale and the artwork subtype must be the iPad's too, or
+/// UIKit and CoreUI lay the pad UI out with phone metrics (config.rs ipad-mode=). The image set ships an iPhone
+/// 750x1624 frame at scale 3, which ipad-mode= replaces; width=/height=/scale=/artwork-subtype= still win.
+#[test]
+fn ipad_mode_frame_and_artwork() {
+    let dir = testdir("ipad-mode");
+    let image = image_set(&dir, "ipad-image");
+    let root = dir.join("ipad-root");
+    fs::create_dir_all(&root).unwrap();
+    let meminfo = dir.join("ipad-meminfo");
+    write(&meminfo, "MemTotal:       3636000 kB\nMemAvailable:    2000000 kB\n");
+    let rig = HostRig { image: image.clone(), meminfo: meminfo.to_str().unwrap().into(), root: root.to_str().unwrap().into() };
+
+    // Alone: the iPad14,1's own geometry, 1488x2266 at @2x (744x1133 pt) and its artwork subtype (the long side).
+    let c = rig.finish_sets(None, Some("galaxy-tab-a9"), &["ipad-mode=1"]).unwrap();
+    assert!(c.ipad_mode);
+    assert_eq!(
+        (c.width, c.height, c.scale, c.artwork_subtype),
+        (IOS16_IPAD_WIDTH, IOS16_IPAD_HEIGHT, 2, IOS16_IPAD_ARTWORK_SUBTYPE)
+    );
+    // The image set's own canvas (a phone's) does not survive it.
+    let c = rig.finish_sets(None, None, &["ipad-mode=1"]).unwrap();
+    assert_eq!((c.width, c.height), (IOS16_IPAD_WIDTH, IOS16_IPAD_HEIGHT));
+    // The command line still wins, and off is the image's frame as before.
+    let c = rig.finish_sets(None, Some("galaxy-tab-a9"), &["ipad-mode=1", "width=750", "height=1624"]).unwrap();
+    assert_eq!((c.width, c.height, c.scale), (750, 1624, 2));
+    let c = rig.finish_sets(None, None, &[]).unwrap();
+    assert!(!c.ipad_mode);
     let _ = fs::remove_dir_all(&dir);
 }
 

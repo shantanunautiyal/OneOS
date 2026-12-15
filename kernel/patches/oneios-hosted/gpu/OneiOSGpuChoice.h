@@ -28,7 +28,7 @@ enum {
     ONEIOS_DRM_CONTEXT_MSM = 1,       // VIRTGPU_DRM_CONTEXT_MSM
     ONEIOS_DRM_CONTEXT_AMDGPU = 2,    // VIRTGPU_DRM_CONTEXT_AMDGPU
 };
-enum { ONEIOS_ACCEL_NONE = 0, ONEIOS_ACCEL_ADRENO = 1, ONEIOS_ACCEL_RADEON = 2 };
+enum { ONEIOS_ACCEL_NONE = 0, ONEIOS_ACCEL_ADRENO = 1, ONEIOS_ACCEL_RADEON = 2, ONEIOS_ACCEL_VIVA = 3 };
 // Why (for the start's log line).
 enum {
     ONEIOS_WHY_3D = 0,               // ADRENO: the host offers 3D (MSM capset or not read)
@@ -37,6 +37,7 @@ enum {
     ONEIOS_WHY_NOT_MSM,              // NONE: the capset's context type is not MSM and there is no oneios-gpu-amd=1
     ONEIOS_WHY_AMD,                  // RADEON: oneios-gpu-amd=1 and an AMDGPU capset
     ONEIOS_WHY_AMD_NOT_AMDGPU,       // NONE: oneios-gpu-amd=1 but no 3D or a capset that is not AMDGPU
+    ONEIOS_WHY_VIVA,                 // VIVA: Mali host (kbase on /dev/mali0), gpu=auto with no virtio 3D
 };
 
 // gpu_state: oneios_gpu3d_state (3: the 3D device is there). context_type: the capset's, 0 not read. metal: the value
@@ -56,9 +57,16 @@ static inline unsigned oneios_gpu_accelerator_choice(unsigned gpu_state, unsigne
     } else if (metal >= 0) {
         kind = metal ? ONEIOS_ACCEL_ADRENO : ONEIOS_ACCEL_NONE;
         w = ONEIOS_WHY_METAL_ARG;
+    } else if (gpu_state == 3) {
+        kind = ONEIOS_ACCEL_ADRENO;
+        w = ONEIOS_WHY_3D;
+    } else if (metal < 0 && amd <= 0) {
+        // No virtio 3D, no metal arg, no amd arg: this is the Mali host path (gpu=auto, xnuhost opens /dev/mali0).
+        kind = ONEIOS_ACCEL_VIVA;
+        w = ONEIOS_WHY_VIVA;
     } else {
-        kind = gpu_state == 3 ? ONEIOS_ACCEL_ADRENO : ONEIOS_ACCEL_NONE;
-        w = gpu_state == 3 ? ONEIOS_WHY_3D : ONEIOS_WHY_NO_3D;
+        kind = ONEIOS_ACCEL_NONE;
+        w = ONEIOS_WHY_NO_3D;
     }
     if (why) *why = w;
     return kind;
